@@ -19,6 +19,11 @@
   </p>
 </div>
 
+<p align="center">
+  <img src="docs/screenshot01.png" alt="NotepadLX screenshot" width="900">
+</p>
+
+
 <p><br></p>
 
 <h1>Features</h1>
