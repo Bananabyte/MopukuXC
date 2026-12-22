@@ -15,13 +15,25 @@ export function generateLinuxBatchScript(
       ? 0
       : Number(settings.resizePreset);
 
+  const isCustomPx = settings.aspectRatio === 'custom' && settings.customAspectUnit === 'px';
   let resizeFlag = '';
-  if (maxWidth > 0) {
+  if (!isCustomPx && maxWidth > 0) {
     resizeFlag = `-resize '${maxWidth}x${maxWidth}>'`;
   }
 
   let geometryStep = '';
-  if (settings.aspectRatio !== 'original') {
+  if (isCustomPx) {
+    const pw = Math.max(1, Math.min(8192, Math.round(Number(settings.customAspectW) || 1920)));
+    const ph = Math.max(1, Math.min(8192, Math.round(Number(settings.customAspectH) || 1080)));
+    if (settings.fitMode === 'crop') {
+      geometryStep = `-gravity center -resize ${pw}x${ph}^ -extent ${pw}x${ph}`;
+    } else if (settings.fitMode === 'solid') {
+      const hex = settings.solidColor || '#14161b';
+      geometryStep = `-resize ${pw}x${ph} -background "${hex}" -gravity center -extent ${pw}x${ph}`;
+    } else {
+      geometryStep = `\\( +clone -resize ${pw}x${ph}^ -gravity center -extent ${pw}x${ph} -blur 0x18 -modulate 92,110 \\) +swap -gravity center -resize ${pw}x${ph} -compose over -composite`;
+    }
+  } else if (settings.aspectRatio !== 'original') {
     let ratio = settings.aspectRatio as string;
     if (settings.aspectRatio === 'custom') {
       const cw = Math.max(0.1, Number(settings.customAspectW) || 16);
@@ -42,11 +54,19 @@ export function generateLinuxBatchScript(
   }
 
   const alphaFlag =
-    settings.transparentBg && (settings.format === 'image/png' || settings.format === 'image/gif')
+    settings.transparentBg &&
+    (settings.format === 'image/png' ||
+      settings.format === 'image/gif' ||
+      settings.format === 'image/svg+xml')
       ? settings.format === 'image/gif'
         ? '-alpha on -dispose background'
         : '-alpha on'
       : '';
+
+  const convertCmd =
+    settings.format === 'image/svg+xml'
+      ? `  tmp_png="$(mktemp --suffix=.png)"\n  convert "$img" -auto-orient ${resizeFlag} ${geometryStep} ${alphaFlag} "$tmp_png"\n  dims="$(identify -format '%w %h' "$tmp_png")"\n  w="\${dims%% *}"\n  h="\${dims##* }"\n  b64="$(base64 -w 0 "$tmp_png")"\n  printf '<?xml version="1.0" encoding="UTF-8"?>\\n<svg xmlns="http://www.w3.org/2000/svg" width="%s" height="%s" viewBox="0 0 %s %s">\\n  <image width="%s" height="%s" href="data:image/png;base64,%s" />\\n</svg>\\n' "$w" "$h" "$w" "$h" "$w" "$h" "$b64" > "$dest"\n  rm -f "$tmp_png"`
+      : `  convert "$img" -auto-orient ${resizeFlag} ${geometryStep} ${alphaFlag} -quality ${quality} "$dest"`;
 
   const lines = [
     '#!/usr/bin/env bash',
@@ -66,7 +86,7 @@ export function generateLinuxBatchScript(
     '  name="${base%.*}"',
     `  dest="$OUTPUT_DIR/\${name}\${SUFFIX}.${ext}"`,
     '  echo "Processando: $base -> $(basename "$dest")"',
-    `  convert "$img" -auto-orient ${resizeFlag} ${geometryStep} ${alphaFlag} -quality ${quality} "$dest"`,
+    convertCmd,
     'done',
     '',
     'echo "Concluído! Imagens salvas em $OUTPUT_DIR"',

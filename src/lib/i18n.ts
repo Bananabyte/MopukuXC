@@ -75,6 +75,9 @@ export interface Translation {
   portrait: string;
   width: string;
   height: string;
+  ratioUnit: string;
+  pixelsUnit: string;
+  exactPxNote: string;
   fitAndBg: string;
   fitCrop: string;
   fitCropShort: string;
@@ -94,6 +97,7 @@ export interface Translation {
   format: string;
   transparentBg: string;
   removeColorKey: string;
+  svgEmbedNote: string;
   targetColor: string;
   tolerance: string;
   quality: string;
@@ -228,6 +232,9 @@ export const TRANSLATIONS: Record<LangCode, Translation> = {
     portrait: 'Retrato',
     width: 'Largura',
     height: 'Altura',
+    ratioUnit: 'Proporção',
+    pixelsUnit: 'Pixels (px)',
+    exactPxNote: 'Tamanho exato em pixels ativo (ignora lado máximo).',
     fitAndBg: 'Enquadramento e fundo',
     fitCrop: 'Corte automático',
     fitCropShort: 'Corte auto',
@@ -247,6 +254,7 @@ export const TRANSLATIONS: Record<LangCode, Translation> = {
     format: 'Formato',
     transparentBg: 'Fundo transparente',
     removeColorKey: 'Remover cor de fundo (chroma)',
+    svgEmbedNote: 'SVG embute a imagem PNG com transparência (sem vetorização de traços).',
     targetColor: 'Cor alvo',
     tolerance: 'Tolerância',
     quality: 'Qualidade',
@@ -372,6 +380,9 @@ export const TRANSLATIONS: Record<LangCode, Translation> = {
     portrait: 'Portrait',
     width: 'Width',
     height: 'Height',
+    ratioUnit: 'Ratio',
+    pixelsUnit: 'Pixels (px)',
+    exactPxNote: 'Exact pixel size active (overrides max side).',
     fitAndBg: 'Framing & background',
     fitCrop: 'Auto crop',
     fitCropShort: 'Auto crop',
@@ -391,6 +402,7 @@ export const TRANSLATIONS: Record<LangCode, Translation> = {
     format: 'Format',
     transparentBg: 'Transparent background',
     removeColorKey: 'Remove background color (chroma)',
+    svgEmbedNote: 'SVG embeds the PNG image with alpha (no path tracing).',
     targetColor: 'Target color',
     tolerance: 'Tolerance',
     quality: 'Quality',
@@ -516,6 +528,9 @@ export const TRANSLATIONS: Record<LangCode, Translation> = {
     portrait: 'Hochformat',
     width: 'Breite',
     height: 'Höhe',
+    ratioUnit: 'Verhältnis',
+    pixelsUnit: 'Pixel (px)',
+    exactPxNote: 'Exakte Pixelgröße aktiv (überschreibt max. Seite).',
     fitAndBg: 'Zuschnitt & Hintergrund',
     fitCrop: 'Auto-Zuschnitt',
     fitCropShort: 'Zuschnitt',
@@ -535,6 +550,7 @@ export const TRANSLATIONS: Record<LangCode, Translation> = {
     format: 'Format',
     transparentBg: 'Transparenter Hintergrund',
     removeColorKey: 'Hintergrundfarbe entfernen',
+    svgEmbedNote: 'SVG bettet das PNG mit Transparenz ein (keine Vektorisierung).',
     targetColor: 'Zielfarbe',
     tolerance: 'Toleranz',
     quality: 'Qualität',
@@ -660,6 +676,9 @@ export const TRANSLATIONS: Record<LangCode, Translation> = {
     portrait: 'Vertical',
     width: 'Ancho',
     height: 'Alto',
+    ratioUnit: 'Proporción',
+    pixelsUnit: 'Píxeles (px)',
+    exactPxNote: 'Tamaño exacto en píxeles activo (ignora lado máximo).',
     fitAndBg: 'Encuadre y fondo',
     fitCrop: 'Recorte automático',
     fitCropShort: 'Recorte auto',
@@ -679,6 +698,7 @@ export const TRANSLATIONS: Record<LangCode, Translation> = {
     format: 'Formato',
     transparentBg: 'Fondo transparente',
     removeColorKey: 'Quitar color de fondo (chroma)',
+    svgEmbedNote: 'SVG incrusta la imagen PNG con transparencia (sin vectorización).',
     targetColor: 'Color objetivo',
     tolerance: 'Tolerancia',
     quality: 'Calidad',
@@ -804,6 +824,9 @@ export const TRANSLATIONS: Record<LangCode, Translation> = {
     portrait: 'Portrait',
     width: 'Largeur',
     height: 'Hauteur',
+    ratioUnit: 'Ratio',
+    pixelsUnit: 'Pixels (px)',
+    exactPxNote: 'Taille exacte en pixels active (ignore côté max).',
     fitAndBg: 'Cadrage et fond',
     fitCrop: 'Recadrage auto',
     fitCropShort: 'Recadrage',
@@ -823,6 +846,7 @@ export const TRANSLATIONS: Record<LangCode, Translation> = {
     format: 'Format',
     transparentBg: 'Fond transparent',
     removeColorKey: 'Supprimer la couleur de fond',
+    svgEmbedNote: 'SVG intègre l’image PNG avec transparence (sans vectorisation).',
     targetColor: 'Couleur cible',
     tolerance: 'Tolérance',
     quality: 'Qualité',
@@ -948,6 +972,9 @@ export const TRANSLATIONS: Record<LangCode, Translation> = {
     portrait: 'Verticale',
     width: 'Larghezza',
     height: 'Altezza',
+    ratioUnit: 'Proporzione',
+    pixelsUnit: 'Pixel (px)',
+    exactPxNote: 'Dimensione esatta in pixel attiva (ignora lato max).',
     fitAndBg: 'Inquadratura e sfondo',
     fitCrop: 'Ritaglio auto',
     fitCropShort: 'Ritaglio',
@@ -967,6 +994,7 @@ export const TRANSLATIONS: Record<LangCode, Translation> = {
     format: 'Formato',
     transparentBg: 'Sfondo trasparente',
     removeColorKey: 'Rimuovi colore di sfondo',
+    svgEmbedNote: 'SVG incorpora il PNG con trasparenza (senza vettorializzazione).',
     targetColor: 'Colore target',
     tolerance: 'Tolleranza',
     quality: 'Qualità',
@@ -1092,6 +1120,9 @@ export const TRANSLATIONS: Record<LangCode, Translation> = {
     portrait: 'Портрет',
     width: 'Ширина',
     height: 'Высота',
+    ratioUnit: 'Пропорция',
+    pixelsUnit: 'Пиксели (px)',
+    exactPxNote: 'Задан точный размер в пикселях (игнорирует макс. сторону).',
     fitAndBg: 'Кадрирование и фон',
     fitCrop: 'Автообрезка',
     fitCropShort: 'Обрезка',
@@ -1111,6 +1142,7 @@ export const TRANSLATIONS: Record<LangCode, Translation> = {
     format: 'Формат',
     transparentBg: 'Прозрачный фон',
     removeColorKey: 'Удалить цвет фона (хромакей)',
+    svgEmbedNote: 'SVG встраивает PNG с прозрачностью (без трассировки контуров).',
     targetColor: 'Целевой цвет',
     tolerance: 'Допуск',
     quality: 'Качество',

@@ -65,21 +65,29 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
         const ph = Math.max(1, Math.round(dims.height * scale));
         drawProcessedCanvas(canvas, img, settings, pw, ph, image.aiSuggestion);
 
-        const nativeEstimateFormats = new Set(['image/webp', 'image/jpeg', 'image/png']);
+        const nativeEstimateFormats = new Set([
+          'image/webp',
+          'image/jpeg',
+          'image/png',
+          'image/svg+xml',
+        ]);
         if (nativeEstimateFormats.has(settings.format)) {
-          const quality = settings.format === 'image/png' ? undefined : settings.quality;
+          const isSvg = settings.format === 'image/svg+xml';
+          const encodeMime = isSvg ? 'image/png' : settings.format;
+          const quality = encodeMime === 'image/png' ? undefined : settings.quality;
           canvas.toBlob(
             (blob) => {
               if (!cancelled && blob) {
                 const areaRatio = (dims.width * dims.height) / (pw * ph);
+                const svgFactor = isSvg ? 1.34 : 1;
                 onMetricsUpdate?.({
                   targetWidth: dims.width,
                   targetHeight: dims.height,
-                  estimatedBytes: Math.round(blob.size * Math.max(1, areaRatio * 0.92)),
+                  estimatedBytes: Math.round(blob.size * svgFactor * Math.max(1, areaRatio * 0.92)),
                 });
               }
             },
-            settings.format,
+            encodeMime,
             quality
           );
         }

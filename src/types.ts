@@ -10,6 +10,8 @@ export type AspectRatioOption =
   | '4:5'
   | 'custom';
 
+export type CustomAspectUnit = 'ratio' | 'px';
+
 export type FitMode = 'crop' | 'mirror' | 'blur' | 'ai-gradient' | 'solid';
 
 export type OutputFormat =
@@ -19,7 +21,8 @@ export type OutputFormat =
   | 'image/gif'
   | 'image/avif'
   | 'image/heic'
-  | 'image/jxl';
+  | 'image/jxl'
+  | 'image/svg+xml';
 
 export type ResizePreset = 'original' | '3840' | '1920' | '1280' | '1080' | 'custom';
 
@@ -55,6 +58,7 @@ export interface QueuedImage {
 
 export interface ProcessingSettings {
   aspectRatio: AspectRatioOption;
+  customAspectUnit: CustomAspectUnit;
   customAspectW: number;
   customAspectH: number;
   fitMode: FitMode;

@@ -40,9 +40,16 @@ export function getRatioValue(
   }
 }
 
-export function getAspectLabel(settings: Pick<ProcessingSettings, 'aspectRatio' | 'customAspectW' | 'customAspectH'>): string {
+export function getAspectLabel(
+  settings: Pick<ProcessingSettings, 'aspectRatio' | 'customAspectUnit' | 'customAspectW' | 'customAspectH'>
+): string {
   if (settings.aspectRatio === 'original') return 'Original';
   if (settings.aspectRatio === 'custom') {
+    if (settings.customAspectUnit === 'px') {
+      const w = Math.max(1, Math.min(8192, Math.round(Number(settings.customAspectW) || 1920)));
+      const h = Math.max(1, Math.min(8192, Math.round(Number(settings.customAspectH) || 1080)));
+      return `${w}×${h}px`;
+    }
     const w = Number(settings.customAspectW) || 16;
     const h = Number(settings.customAspectH) || 9;
     return `${w}:${h}`;
@@ -55,6 +62,13 @@ export function computeTargetDimensions(
   origH: number,
   settings: ProcessingSettings
 ): { width: number; height: number } {
+  if (settings.aspectRatio === 'custom' && settings.customAspectUnit === 'px') {
+    return {
+      width: Math.max(1, Math.min(8192, Math.round(Number(settings.customAspectW) || 1920))),
+      height: Math.max(1, Math.min(8192, Math.round(Number(settings.customAspectH) || 1080))),
+    };
+  }
+
   const ratio = getRatioValue(
     settings.aspectRatio,
     origW,
@@ -127,7 +141,7 @@ export function isAcceptedImageFile(file: File): boolean {
 }
 
 export function supportsTransparency(format: OutputFormat): boolean {
-  return format === 'image/png' || format === 'image/gif';
+  return format === 'image/png' || format === 'image/gif' || format === 'image/svg+xml';
 }
 
 export function getExtensionForFormat(format: OutputFormat): string {
@@ -146,6 +160,8 @@ export function getExtensionForFormat(format: OutputFormat): string {
       return 'heic';
     case 'image/jxl':
       return 'jxl';
+    case 'image/svg+xml':
+      return 'svg';
   }
 }
 
@@ -165,6 +181,8 @@ export function getFormatShortLabel(format: OutputFormat): string {
       return 'HEIC';
     case 'image/jxl':
       return 'JXL';
+    case 'image/svg+xml':
+      return 'SVG';
   }
 }
 
@@ -511,7 +529,16 @@ export async function processImageToBlob(
   const serverFormats: OutputFormat[] = ['image/gif', 'image/avif', 'image/heic', 'image/jxl'];
   let blob: Blob;
 
-  if (serverFormats.includes(settings.format)) {
+  if (settings.format === 'image/svg+xml') {
+    const pngDataUrl = canvas.toDataURL('image/png');
+    const svg = [
+      `<?xml version="1.0" encoding="UTF-8"?>`,
+      `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">`,
+      `  <image width="${width}" height="${height}" href="${pngDataUrl}" />`,
+      `</svg>`,
+    ].join('\n');
+    blob = new Blob([svg], { type: 'image/svg+xml;charset=utf-8' });
+  } else if (serverFormats.includes(settings.format)) {
     // Export lossless RGBA PNG from canvas and encode via server ImageMagick (preserves transparency for GIF)
     const pngDataUrl = canvas.toDataURL('image/png');
     const res = await fetch('/api/image/encode', {

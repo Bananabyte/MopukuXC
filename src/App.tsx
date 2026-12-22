@@ -46,6 +46,7 @@ import {
   getFormatShortLabel,
   isAcceptedImageFile,
   processImageToBlob,
+  supportsTransparency,
 } from './lib/imageProcessor';
 import {
   addHistoryRecord,
@@ -82,6 +83,7 @@ const REMOTE_STORAGE_KEY = 'framelx_remote_profile_v1';
 
 const DEFAULT_SETTINGS: ProcessingSettings = {
   aspectRatio: 'original',
+  customAspectUnit: 'ratio',
   customAspectW: 16,
   customAspectH: 9,
   fitMode: 'mirror',
@@ -1486,7 +1488,7 @@ export default function App() {
               : t.fitSolidShort}
           </span>
           <span>{destinationSummary}</span>
-          {settings.format !== 'image/png' && settings.format !== 'image/gif' ? (
+          {!supportsTransparency(settings.format) ? (
             <span>{Math.round(settings.quality * 100)}%</span>
           ) : (
             <span>{settings.transparentBg ? t.alphaOn : t.opaque}</span>

@@ -133,6 +133,7 @@ export const HistoryView: React.FC<HistoryViewProps> = ({
                   'image/avif',
                   'image/heic',
                   'image/jxl',
+                  'image/svg+xml',
                 ] as const
               ).map((fmt) => (
                 <button

@@ -15,6 +15,7 @@ import type {
 } from '../types';
 
 import type { Translation } from '../lib/i18n';
+import { getFormatShortLabel, supportsTransparency } from '../lib/imageProcessor';
 
 interface InspectorSidebarProps {
   t: Translation;
@@ -67,6 +68,7 @@ const FORMAT_OPTIONS: { id: OutputFormat; label: string }[] = [
   { id: 'image/avif', label: 'AVIF' },
   { id: 'image/heic', label: 'HEIC' },
   { id: 'image/jxl', label: 'JXL' },
+  { id: 'image/svg+xml', label: 'SVG' },
 ];
 
 const RESIZE_OPTIONS: { id: ResizePreset; label: string }[] = [
@@ -255,43 +257,111 @@ export const InspectorSidebar: React.FC<InspectorSidebarProps> = ({
             </div>
           </div>
 
-          {/* Custom ratio inputs */}
+          {/* Custom ratio / pixels inputs */}
           {settings.aspectRatio === 'custom' && (
-            <div className="pt-1 flex items-center gap-1.5">
-              <div className="flex-1">
-                <label htmlFor="custom-aspect-w" className="block text-[10px] text-slate-500 mb-0.5">
-                  {t.width}
-                </label>
-                <input
-                  id="custom-aspect-w"
-                  type="number"
-                  min={0.1}
-                  max={10000}
-                  step="0.1"
-                  value={settings.customAspectW}
-                  onChange={(e) =>
-                    onChange({ customAspectW: Math.max(0.1, Number(e.target.value) || 1) })
-                  }
-                  className="w-full px-2 py-1 rounded bg-[#171a1e] border border-[#383e47] text-[11.5px] font-mono tabular-nums text-white focus:outline-none focus:border-[#00b8d4]"
-                />
+            <div className="pt-1 space-y-2">
+              <div className="grid grid-cols-2 gap-1 p-0.5 rounded bg-[#171a1e] border border-[#2d323a]">
+                {(['ratio', 'px'] as const).map((unit) => {
+                  const active = (settings.customAspectUnit || 'ratio') === unit;
+                  return (
+                    <button
+                      key={unit}
+                      type="button"
+                      onClick={() => {
+                        if (unit === settings.customAspectUnit) return;
+                        const w = Number(settings.customAspectW) || 16;
+                        const h = Number(settings.customAspectH) || 9;
+                        if (unit === 'px') {
+                          if (w >= 64 && h >= 64) {
+                            onChange({
+                              customAspectUnit: 'px',
+                              customAspectW: Math.min(8192, Math.round(w)),
+                              customAspectH: Math.min(8192, Math.round(h)),
+                            });
+                          } else {
+                            const scale = 1920 / Math.max(w, h, 0.1);
+                            onChange({
+                              customAspectUnit: 'px',
+                              customAspectW: Math.max(1, Math.min(8192, Math.round(w * scale))),
+                              customAspectH: Math.max(1, Math.min(8192, Math.round(h * scale))),
+                            });
+                          }
+                        } else {
+                          const iw = Math.max(1, Math.round(w));
+                          const ih = Math.max(1, Math.round(h));
+                          const gcd = (a: number, b: number): number => (b === 0 ? a : gcd(b, a % b));
+                          const d = gcd(iw, ih);
+                          onChange({
+                            customAspectUnit: 'ratio',
+                            customAspectW: iw >= 64 && ih >= 64 ? iw / d : w,
+                            customAspectH: iw >= 64 && ih >= 64 ? ih / d : h,
+                          });
+                        }
+                      }}
+                      className={`px-1.5 py-1 rounded-[3px] text-[10.5px] font-medium whitespace-nowrap transition-colors ${
+                        active
+                          ? 'bg-[#00b8d4]/18 text-[#4dd7ee] border border-[#00b8d4]/45'
+                          : 'text-slate-400 border border-transparent hover:text-slate-200'
+                      }`}
+                    >
+                      {unit === 'ratio' ? t.ratioUnit : t.pixelsUnit}
+                    </button>
+                  );
+                })}
               </div>
-              <span className="text-slate-500 font-mono text-xs pt-3.5">:</span>
-              <div className="flex-1">
-                <label htmlFor="custom-aspect-h" className="block text-[10px] text-slate-500 mb-0.5">
-                  {t.height}
-                </label>
-                <input
-                  id="custom-aspect-h"
-                  type="number"
-                  min={0.1}
-                  max={10000}
-                  step="0.1"
-                  value={settings.customAspectH}
-                  onChange={(e) =>
-                    onChange({ customAspectH: Math.max(0.1, Number(e.target.value) || 1) })
-                  }
-                  className="w-full px-2 py-1 rounded bg-[#171a1e] border border-[#383e47] text-[11.5px] font-mono tabular-nums text-white focus:outline-none focus:border-[#00b8d4]"
-                />
+
+              <div className="flex items-center gap-1.5">
+                <div className="flex-1">
+                  <label htmlFor="custom-aspect-w" className="block text-[10px] text-slate-500 mb-0.5">
+                    {settings.customAspectUnit === 'px' ? `${t.width} (px)` : t.width}
+                  </label>
+                  <input
+                    id="custom-aspect-w"
+                    type="number"
+                    min={settings.customAspectUnit === 'px' ? 1 : 0.1}
+                    max={settings.customAspectUnit === 'px' ? 8192 : 10000}
+                    step={settings.customAspectUnit === 'px' ? '1' : '0.1'}
+                    value={settings.customAspectW}
+                    onChange={(e) => {
+                      const raw = Number(e.target.value);
+                      if (settings.customAspectUnit === 'px') {
+                        onChange({
+                          customAspectW: Math.max(1, Math.min(8192, Math.round(raw || 1))),
+                        });
+                      } else {
+                        onChange({ customAspectW: Math.max(0.1, raw || 1) });
+                      }
+                    }}
+                    className="w-full px-2 py-1 rounded bg-[#171a1e] border border-[#383e47] text-[11.5px] font-mono tabular-nums text-white focus:outline-none focus:border-[#00b8d4]"
+                  />
+                </div>
+                <span className="text-slate-500 font-mono text-xs pt-3.5">
+                  {settings.customAspectUnit === 'px' ? '×' : ':'}
+                </span>
+                <div className="flex-1">
+                  <label htmlFor="custom-aspect-h" className="block text-[10px] text-slate-500 mb-0.5">
+                    {settings.customAspectUnit === 'px' ? `${t.height} (px)` : t.height}
+                  </label>
+                  <input
+                    id="custom-aspect-h"
+                    type="number"
+                    min={settings.customAspectUnit === 'px' ? 1 : 0.1}
+                    max={settings.customAspectUnit === 'px' ? 8192 : 10000}
+                    step={settings.customAspectUnit === 'px' ? '1' : '0.1'}
+                    value={settings.customAspectH}
+                    onChange={(e) => {
+                      const raw = Number(e.target.value);
+                      if (settings.customAspectUnit === 'px') {
+                        onChange({
+                          customAspectH: Math.max(1, Math.min(8192, Math.round(raw || 1))),
+                        });
+                      } else {
+                        onChange({ customAspectH: Math.max(0.1, raw || 1) });
+                      }
+                    }}
+                    className="w-full px-2 py-1 rounded bg-[#171a1e] border border-[#383e47] text-[11.5px] font-mono tabular-nums text-white focus:outline-none focus:border-[#00b8d4]"
+                  />
+                </div>
               </div>
             </div>
           )}
@@ -466,7 +536,7 @@ export const InspectorSidebar: React.FC<InspectorSidebarProps> = ({
             </div>
           </div>
 
-          {(settings.format === 'image/png' || settings.format === 'image/gif') && (
+          {supportsTransparency(settings.format) && (
             <div className="p-2.5 rounded bg-[#171a1e] border border-[#2d323a] space-y-2.5">
               <label className="flex items-center gap-2 cursor-pointer select-none">
                 <input
@@ -476,9 +546,15 @@ export const InspectorSidebar: React.FC<InspectorSidebarProps> = ({
                   className="w-3.5 h-3.5 rounded accent-[#00b8d4]"
                 />
                 <span className="text-[11.5px] font-medium text-slate-200">
-                  {t.transparentBg} ({settings.format === 'image/png' ? 'PNG' : 'GIF'})
+                  {t.transparentBg} ({getFormatShortLabel(settings.format)})
                 </span>
               </label>
+
+              {settings.format === 'image/svg+xml' && (
+                <p className="text-[10.5px] text-slate-400 leading-snug">
+                  {t.svgEmbedNote}
+                </p>
+              )}
 
               {settings.transparentBg && (
                 <div className="space-y-2 pt-1.5 border-t border-[#2d323a]">
@@ -538,7 +614,7 @@ export const InspectorSidebar: React.FC<InspectorSidebarProps> = ({
             </div>
           )}
 
-          {settings.format !== 'image/png' && settings.format !== 'image/gif' && (
+          {!supportsTransparency(settings.format) && (
             <div>
               <div className="flex items-center justify-between mb-1.5">
                 <label htmlFor="quality-range" className="text-[11px] text-slate-400">
@@ -561,44 +637,52 @@ export const InspectorSidebar: React.FC<InspectorSidebarProps> = ({
             </div>
           )}
 
-          <div>
-            <div className="text-[11px] font-medium text-slate-400 mb-1.5">{t.maxSide}</div>
-            <div className="grid grid-cols-3 gap-1">
-              {resizeOptions.map((opt) => {
-                const active = settings.resizePreset === opt.id;
-                return (
-                  <button
-                    key={opt.id}
-                    type="button"
-                    onClick={() => onChange({ resizePreset: opt.id })}
-                    className={`px-1.5 py-1 rounded text-[11px] font-mono tabular-nums border transition-colors ${
-                      active
-                        ? 'bg-[#00b8d4]/18 text-[#4dd7ee] border-[#00b8d4]/45'
-                        : 'bg-[#171a1e] text-slate-400 border-[#2d323a] hover:text-slate-200'
-                    }`}
-                  >
-                    {opt.label}
-                  </button>
-                );
-              })}
+          {settings.aspectRatio === 'custom' && settings.customAspectUnit === 'px' ? (
+            <div className="p-2 rounded bg-[#171a1e] border border-[#2d323a] text-[10.5px] text-slate-400 leading-snug">
+              {t.exactPxNote}
             </div>
-          </div>
+          ) : (
+            <>
+              <div>
+                <div className="text-[11px] font-medium text-slate-400 mb-1.5">{t.maxSide}</div>
+                <div className="grid grid-cols-3 gap-1">
+                  {resizeOptions.map((opt) => {
+                    const active = settings.resizePreset === opt.id;
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => onChange({ resizePreset: opt.id })}
+                        className={`px-1.5 py-1 rounded text-[11px] font-mono tabular-nums border transition-colors ${
+                          active
+                            ? 'bg-[#00b8d4]/18 text-[#4dd7ee] border-[#00b8d4]/45'
+                            : 'bg-[#171a1e] text-slate-400 border-[#2d323a] hover:text-slate-200'
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
 
-          {settings.resizePreset === 'custom' && (
-            <div>
-              <label htmlFor="custom-max-width" className="block text-[11px] text-slate-400 mb-1">
-                {t.customMaxLabel}
-              </label>
-              <input
-                id="custom-max-width"
-                type="number"
-                min={64}
-                max={8192}
-                value={settings.customMaxWidth}
-                onChange={(e) => onChange({ customMaxWidth: Number(e.target.value) || 1920 })}
-                className="w-full px-2.5 py-1.5 rounded bg-[#171a1e] border border-[#383e47] text-xs font-mono tabular-nums text-white focus:outline-none focus:border-[#00b8d4]"
-              />
-            </div>
+              {settings.resizePreset === 'custom' && (
+                <div>
+                  <label htmlFor="custom-max-width" className="block text-[11px] text-slate-400 mb-1">
+                    {t.customMaxLabel}
+                  </label>
+                  <input
+                    id="custom-max-width"
+                    type="number"
+                    min={64}
+                    max={8192}
+                    value={settings.customMaxWidth}
+                    onChange={(e) => onChange({ customMaxWidth: Number(e.target.value) || 1920 })}
+                    className="w-full px-2.5 py-1.5 rounded bg-[#171a1e] border border-[#383e47] text-xs font-mono tabular-nums text-white focus:outline-none focus:border-[#00b8d4]"
+                  />
+                </div>
+              )}
+            </>
           )}
 
           <div>
