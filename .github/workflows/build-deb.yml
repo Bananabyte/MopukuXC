@@ -108,46 +108,102 @@ jobs:
           set -euo pipefail
 
           APP_DIR="/opt/mopukuxc"
+          CONFIG_DIR="$HOME/.config/mopukuxc"
+          PROFILE_DIR="$CONFIG_DIR/browser-profile"
+          LOG_FILE="/tmp/mopukuxc.log"
           PORT="${MOPUKUXC_PORT:-3470}"
           URL="http://127.0.0.1:${PORT}"
 
-          if ! command -v node >/dev/null 2>&1; then
-            echo "Node.js não encontrado. Instale com: sudo apt install nodejs"
+          mkdir -p "$CONFIG_DIR" "$PROFILE_DIR"
+
+          show_error() {
+            local msg="$1"
+            if command -v zenity >/dev/null 2>&1; then
+              zenity --error --title="MopukuXC" --text="$msg" 2>/dev/null || true
+            elif command -v notify-send >/dev/null 2>&1; then
+              notify-send "MopukuXC" "$msg" 2>/dev/null || true
+            fi
+            echo "$msg" >&2
+          }
+
+          # Localizar Node.js (PATH, /usr/local/bin, nvm, fnm)
+          NODE_BIN="$(command -v node || true)"
+          if [ -z "$NODE_BIN" ] && [ -x /usr/local/bin/node ]; then
+            NODE_BIN="/usr/local/bin/node"
+          fi
+          if [ -z "$NODE_BIN" ] && [ -d "$HOME/.nvm/versions/node" ]; then
+            NODE_BIN="$(find "$HOME/.nvm/versions/node" -maxdepth 3 -type f -name node 2>/dev/null | sort -V | tail -n 1 || true)"
+          fi
+          if [ -z "$NODE_BIN" ]; then
+            show_error "Node.js não encontrado. Instale com: sudo apt install nodejs"
             exit 1
           fi
 
           # Carrega variáveis opcionais de ~/.config/mopukuxc/.env (ex.: GEMINI_API_KEY)
-          if [ -f "$HOME/.config/mopukuxc/.env" ]; then
+          if [ -f "$CONFIG_DIR/.env" ]; then
             set -a
             # shellcheck disable=SC1090
-            source "$HOME/.config/mopukuxc/.env"
+            source "$CONFIG_DIR/.env"
             set +a
           fi
 
-          NODE_ENV=production PORT="$PORT" node "$APP_DIR/server.mjs" >/tmp/mopukuxc.log 2>&1 &
-          SERVER_PID=$!
+          SERVER_PID=""
+          SERVER_OWNED=0
 
           cleanup() {
-            kill "$SERVER_PID" 2>/dev/null || true
+            if [ "$SERVER_OWNED" -eq 1 ] && [ -n "$SERVER_PID" ]; then
+              kill "$SERVER_PID" 2>/dev/null || true
+            fi
           }
           trap cleanup EXIT INT TERM
 
-          for _ in $(seq 1 40); do
-            if curl -fsS "${URL}/api/health" >/dev/null 2>&1; then
-              break
+          # Inicia o servidor apenas se já não estiver rodando na porta
+          if ! curl -fsS "${URL}/api/health" >/dev/null 2>&1; then
+            NODE_ENV=production HOST="127.0.0.1" PORT="$PORT" "$NODE_BIN" "$APP_DIR/server.mjs" >"$LOG_FILE" 2>&1 &
+            SERVER_PID=$!
+            SERVER_OWNED=1
+
+            SERVER_READY=0
+            for _ in $(seq 1 60); do
+              if curl -fsS "${URL}/api/health" >/dev/null 2>&1; then
+                SERVER_READY=1
+                break
+              fi
+              if ! kill -0 "$SERVER_PID" 2>/dev/null; then
+                break
+              fi
+              sleep 0.25
+            done
+
+            if [ "$SERVER_READY" -ne 1 ]; then
+              DETAILS="$(tail -n 10 "$LOG_FILE" 2>/dev/null || true)"
+              show_error "Falha ao iniciar o servidor local do MopukuXC.\n\nLog: $LOG_FILE\n\n$DETAILS"
+              exit 1
             fi
-            sleep 0.25
-          done
+          fi
+
+          # Usa --user-data-dir dedicado para que Chrome/Chromium não entregue a janela
+          # para outra instância e encerre o launcher antes da hora (o que derrubava o servidor).
+          CHROME_FLAGS=(
+            "--app=${URL}"
+            "--user-data-dir=${PROFILE_DIR}"
+            "--class=MopukuXC"
+            "--window-size=1280,820"
+            "--no-first-run"
+            "--no-default-browser-check"
+          )
 
           if command -v chromium >/dev/null 2>&1; then
-            chromium --app="$URL" --window-size=1280,820
+            chromium "${CHROME_FLAGS[@]}"
           elif command -v chromium-browser >/dev/null 2>&1; then
-            chromium-browser --app="$URL" --window-size=1280,820
+            chromium-browser "${CHROME_FLAGS[@]}"
           elif command -v google-chrome >/dev/null 2>&1; then
-            google-chrome --app="$URL" --window-size=1280,820
+            google-chrome "${CHROME_FLAGS[@]}"
           else
             xdg-open "$URL" >/dev/null 2>&1 || true
-            wait "$SERVER_PID"
+            if [ "$SERVER_OWNED" -eq 1 ] && [ -n "$SERVER_PID" ]; then
+              wait "$SERVER_PID"
+            fi
           fi
           EOF
           chmod 0755 "$PKG_DIR/usr/bin/mopukuxc"
@@ -157,7 +213,7 @@ jobs:
           [Desktop Entry]
           Name=MopukuXC
           GenericName=Processador de Imagens em Lote
-          Comment=Corte, redimensione e exporte imagens em lote (WebP, JPEG, PNG, GIF, AVIF, HEIC, JXL)
+          Comment=Corte, redimensione e exporte imagens em lote (WebP, JPEG, PNG, GIF, AVIF, HEIC, JXL, SVG)
           Exec=/usr/bin/mopukuxc
           Icon=mopukuxc
           Terminal=false

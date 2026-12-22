@@ -20,12 +20,21 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 const PORT = Number(process.env.PORT) || 3000;
+const HOST = process.env.HOST || '0.0.0.0';
 const isProduction = process.env.NODE_ENV === 'production';
 
-const ai = new GoogleGenAI({
-  apiKey: process.env.GEMINI_API_KEY,
-  httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
-});
+let cachedAi: GoogleGenAI | null = null;
+function getAiClient(): GoogleGenAI | null {
+  const apiKey = process.env.GEMINI_API_KEY;
+  if (!apiKey) return null;
+  if (!cachedAi) {
+    cachedAi = new GoogleGenAI({
+      apiKey,
+      httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
+    });
+  }
+  return cachedAi;
+}
 
 const ALLOWED_IMAGE_MIMES = new Set([
   'image/jpeg',
@@ -346,7 +355,8 @@ app.post('/api/ai/analyze-background', async (req: Request, res: Response) => {
       ? imageBase64.split(',')[1]
       : imageBase64;
 
-    if (!process.env.GEMINI_API_KEY) {
+    const aiClient = getAiClient();
+    if (!aiClient) {
       res.status(503).json({
         error: 'Chave de IA não configurada no servidor.',
       });
@@ -356,7 +366,7 @@ app.post('/api/ai/analyze-background', async (req: Request, res: Response) => {
     const ratioLabel =
       typeof targetAspect === 'string' ? targetAspect : 'original';
 
-    const interaction = await ai.interactions.create({
+    const interaction = await aiClient.interactions.create({
       model: 'gemini-helium',
       input: [
         {
@@ -523,7 +533,11 @@ app.post('/api/remote/upload', async (req: Request, res: Response) => {
     return;
   }
 
-  if (typeof mimeType === 'string' && !ALLOWED_IMAGE_MIMES.has(mimeType)) {
+  if (
+    typeof mimeType === 'string' &&
+    mimeType !== 'image/svg+xml' &&
+    !ALLOWED_IMAGE_MIMES.has(mimeType)
+  ) {
     res.status(400).json({ error: 'Formato de imagem não suportado para envio.' });
     return;
   }
@@ -622,8 +636,8 @@ async function startServer() {
     }
   }
 
-  app.listen(PORT, '0.0.0.0', () => {
-    console.log(`FrameLX server running on http://localhost:${PORT}`);
+  app.listen(PORT, HOST, () => {
+    console.log(`MopukuXC server running on http://${HOST}:${PORT}`);
   });
 }
 
