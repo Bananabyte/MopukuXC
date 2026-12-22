@@ -4,7 +4,7 @@
 
 
 <div align="center">
-  <img src="../docs/logo-horizontal.svg" alt="MopukuXC" width="650" height="*" />
+  <img src="../../docs/logo-horizontal.svg" alt="MopukuXC" width="650" height="*" />
 
 <p align="center">
   <img src="https://img.shields.io/badge/version-v1.0.1-f59e0b?style=flat-square" alt="Version v1.0.1">
