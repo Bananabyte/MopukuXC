@@ -88,7 +88,7 @@ sudo apt install -y imagemagick curl nodejs libheif-examples libjxl-tools chromi
 
 > O launcher `/usr/bin/mopukuxc` detecta o `node` no `PATH`, `/usr/local/bin/node` ou `nvm` e abre a janela com um perfil isolado (`~/.config/mopukuxc/browser-profile`), mantendo o servidor local ativo enquanto a janela estiver aberta. Logs de inicialização ficam em `/tmp/mopukuxc.log`.
 
-### Gerar uma nova Release `.deb` pelo GitHub Actions
+<h2>Gerar uma nova Release `.deb` pelo GitHub Actions</h2>
 
 1. Acesse a aba **Actions** no repositório e selecione **Build Ubuntu/Debian .deb**.
 2. Clique em **Run workflow**.
@@ -103,7 +103,7 @@ sudo apt install --reinstall ./mopukuxc_1.0.1_amd64.deb
 
 <p><br></p>
 
-## Configuração opcional de IA (local / `.deb`)
+<h1>Configuração opcional de IA (local / `.deb`)</h1>
 
 Os recursos principais funcionam sem nenhuma chave de API. Se quiser ativar a análise opcional de ponto focal e paleta de gradiente por IA, crie `~/.config/mopukuxc/.env`:
 
@@ -113,7 +113,7 @@ GEMINI_API_KEY="sua_chave_aqui"
 
 <p><br></p>
 
-## Desenvolvimento local
+<h1>Desenvolvimento local</h1>
 
 ```bash
 # 1. Instalar dependências
@@ -126,7 +126,7 @@ cp .env.example .env
 npm run dev
 ```
 
-### Scripts disponíveis
+<h2>Scripts disponíveis</h2>
 
 | Comando | Descrição |
 | --- | --- |
@@ -136,7 +136,7 @@ npm run dev
 
 <p><br></p>
 
-## Estrutura do projeto
+<h1>Estrutura do projeto</h1>
 
 ```text
 ├── .github/workflows/build-deb.yml   # Pipeline de build e Release do pacote .deb
@@ -170,7 +170,7 @@ npm run dev
 
 <p><br></p>
 
-## Segurança e privacidade
+<h1>Segurança e privacidade</h1>
 
 - Senhas **FTP / FTPS / SFTP** ficam apenas em memória na sessão atual e nunca são salvas no navegador ou em disco.
 - O backend bloqueia conexões remotas para IPs privados, loopback e endereços locais (proteção SSRF).
