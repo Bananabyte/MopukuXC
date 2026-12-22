@@ -53,7 +53,7 @@
 
 
 <p><br></p>
-## Documentação
+<h1>Documentação</h1>
 
 | Idioma | README | Manual do Usuário |
 | --- | --- | --- |
@@ -64,7 +64,7 @@ Os logos e materiais gráficos ficam centralizados em [`docs/`](../) (iniciando 
 
 <p><br></p>
 
-## Instalação no Ubuntu / Debian (`.deb`)
+<h1>Instalação no Ubuntu / Debian (`.deb`)</h1>
 
 1. Baixe o arquivo `mopukuxc_<versao>_amd64.deb` na aba **Releases** do repositório.
 2. Instale com:
@@ -80,7 +80,7 @@ sudo apt install ./mopukuxc_*_amd64.deb
 mopukuxc
 ```
 
-### Dependências recomendadas
+<h2>Dependências recomendadas</h2>
 
 ```bash
 sudo apt install -y imagemagick curl nodejs libheif-examples libjxl-tools chromium
