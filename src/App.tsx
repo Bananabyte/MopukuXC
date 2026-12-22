@@ -19,9 +19,6 @@ import {
   CheckCircle2,
   AlertCircle,
   Loader2,
-  Maximize2,
-  Minimize2,
-  Minus,
 } from 'lucide-react';
 import type {
   AiFramingSuggestion,
@@ -154,7 +151,6 @@ export default function App() {
   const [drawer, setDrawer] = useState<DrawerPanel>('inspector');
   const [showFilmstrip, setShowFilmstrip] = useState(true);
   const [compareMode, setCompareMode] = useState(false);
-  const [isCompactFocus, setIsCompactFocus] = useState(false);
 
   const [settings, setSettings] = useState<ProcessingSettings>(loadSavedSettings);
   const [queue, setQueue] = useState<QueuedImage[]>([]);
@@ -733,7 +729,6 @@ export default function App() {
 
   const handleToggleDrawer = (target: 'inspector' | 'remote') => {
     setDrawer((prev) => (prev === target ? null : target));
-    setIsCompactFocus(false);
   };
 
   const activeFormatTag = getFormatShortLabel(settings.format).toUpperCase();
@@ -764,41 +759,7 @@ export default function App() {
         }}
       />
 
-      {/* Row 1: Compact OS-style Window Titlebar (28px, exact NotepadLX proportion) */}
-      <div className="h-[28px] shrink-0 px-3 bg-[#181a1d] border-b border-[#262a30] flex items-center justify-between text-[11.5px]">
-        <span className="text-slate-300 font-medium truncate">
-          MopukuXC — {t.appSubtitle}
-        </span>
-        <div className="flex items-center gap-2 text-slate-400">
-          <button
-            type="button"
-            title="Ocultar ou mostrar painel lateral"
-            onClick={() => setDrawer((d) => (d ? null : 'inspector'))}
-            className="hover:text-white p-0.5 transition-colors"
-          >
-            <Minus className="w-3 h-3" aria-hidden="true" />
-          </button>
-          <button
-            type="button"
-            title={isCompactFocus ? 'Sair do modo foco' : 'Modo foco na prévia'}
-            onClick={() => {
-              const next = !isCompactFocus;
-              setIsCompactFocus(next);
-              setDrawer(next ? null : 'inspector');
-              setShowFilmstrip(!next);
-            }}
-            className="hover:text-white p-0.5 transition-colors"
-          >
-            {isCompactFocus ? (
-              <Minimize2 className="w-3 h-3" aria-hidden="true" />
-            ) : (
-              <Maximize2 className="w-3 h-3" aria-hidden="true" />
-            )}
-          </button>
-        </div>
-      </div>
-
-      {/* Row 2: Brand + Menu Bar (30px, compact NotepadLX proportion) */}
+      {/* Row 1: Brand + Menu Bar (30px, compact NotepadLX proportion) */}
       <header className="h-[30px] shrink-0 px-3 bg-[#1f2226] border-b border-[#2d323a] flex items-center justify-between gap-4">
         <div className="flex items-center gap-4 min-w-0 overflow-x-auto">
           <button
