@@ -3,9 +3,10 @@
   <h1>Mopuku<span>XC</span></h1>
   <p><strong>Batch image processor for Ubuntu and Debian</strong> with a compact dark interface inspired by NotepadLX, smart framing/crop, transparency, and direct export to local folders, ZIP, FTP/FTPS/SFTP, and Google Drive.</p>
   <p>
-    <strong>English</strong> · <a href="docs/pt/README.md">Português (PT-BR)</a>
-    <br />
-    <a href="docs/en/USERSMANUAL.md">User Manual (EN)</a> · <a href="docs/pt/MANUAL_DO_USUARIO.md">Manual do Usuário (PT-BR)</a>
+    <sub>
+      <strong>English</strong> · <a href="docs/pt/README.md">Português (PT-BR)</a>
+      <a href="docs/en/USERSMANUAL.md">User Manual (EN)</a> · <a href="docs/pt/MANUAL_DO_USUARIO.md">Manual do Usuário (PT-BR)</a>
+    </sub>  
   </p>
 </div>
 
