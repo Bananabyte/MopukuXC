@@ -24,12 +24,7 @@
 </div>
 
 
-
-
-
-
----
-
+<p><br></p>
 ## Recursos
 
 - **Fila em lote com arrastar e soltar** — prévia ao vivo em Canvas com comparador **Antes / Depois** e estimativa de tamanho.
@@ -56,8 +51,8 @@
 - **Script Linux CLI** — gera automaticamente um script Bash (`imagemagick`) e um atalho `.desktop` prontos para Ubuntu/Debian com suas configurações atuais.
 - **Multi-idioma (7 idiomas)** — seletor no canto superior direito: **Português (PT)**, **English (EN)**, **Deutsch (DE)**, **Español (ES)**, **Français (FR)**, **Italiano (IT)** e **Русский (RU)**.
 
----
 
+<p><br></p>
 ## Documentação
 
 | Idioma | README | Manual do Usuário |
@@ -67,7 +62,7 @@
 
 Os logos e materiais gráficos ficam centralizados em [`docs/`](../) (iniciando por `docs/mopukuxc.svg`).
 
----
+<p><br></p>
 
 ## Instalação no Ubuntu / Debian (`.deb`)
 
@@ -106,7 +101,7 @@ Para atualizar uma instalação existente:
 sudo apt install --reinstall ./mopukuxc_1.0.1_amd64.deb
 ```
 
----
+<p><br></p>
 
 ## Configuração opcional de IA (local / `.deb`)
 
@@ -116,7 +111,7 @@ Os recursos principais funcionam sem nenhuma chave de API. Se quiser ativar a an
 GEMINI_API_KEY="sua_chave_aqui"
 ```
 
----
+<p><br></p>
 
 ## Desenvolvimento local
 
@@ -139,7 +134,7 @@ npm run dev
 | `npm run build` | Compila o frontend com Vite para `dist/` |
 | `npm run lint` | Executa checagem TypeScript (`tsc --noEmit`) |
 
----
+<p><br></p>
 
 ## Estrutura do projeto
 
@@ -173,7 +168,7 @@ npm run dev
 │       └── linuxScript.ts            # Gerador de script Ubuntu/Debian
 ```
 
----
+<p><br></p>
 
 ## Segurança e privacidade
 
