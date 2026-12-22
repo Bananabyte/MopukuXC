@@ -1,0 +1,1414 @@
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import JSZip from 'jszip';
+import type { User } from 'firebase/auth';
+import {
+  FilePlus2,
+  FolderOpen,
+  Download,
+  X,
+  Sparkles,
+  SplitSquareHorizontal,
+  SlidersHorizontal,
+  Server,
+  History,
+  Terminal,
+  PanelLeft,
+  LayoutList,
+  Globe,
+  Plus,
+  CheckCircle2,
+  AlertCircle,
+  Loader2,
+  Maximize2,
+  Minimize2,
+  Minus,
+} from 'lucide-react';
+import type {
+  AiFramingSuggestion,
+  AppView,
+  AspectRatioOption,
+  DestinationType,
+  DriveFolder,
+  HistoryRecord,
+  ProcessingSettings,
+  QueuedImage,
+  RemoteProfile,
+} from './types';
+import {
+  blobToBase64,
+  buildOutputFilename,
+  computeTargetDimensions,
+  createAnalysisPayload,
+  createThumbFromFile,
+  decodeFileForPreview,
+  formatBytes,
+  getAspectLabel,
+  getFormatShortLabel,
+  isAcceptedImageFile,
+  processImageToBlob,
+} from './lib/imageProcessor';
+import {
+  addHistoryRecord,
+  clearAllHistory,
+  deleteHistoryRecord,
+  getAllHistory,
+} from './lib/historyDb';
+import {
+  createDriveFolder,
+  getAccessToken,
+  googleSignIn,
+  initAuth,
+  listDriveFolders,
+  logoutGoogle,
+  uploadBlobToDrive,
+} from './lib/firebaseAuth';
+import { MopukuIcon } from './components/MopukuLogo';
+import { InspectorSidebar } from './components/InspectorSidebar';
+import { RemoteDrawer } from './components/RemoteDrawer';
+import { PreviewCanvas } from './components/PreviewCanvas';
+import { HistoryView } from './components/HistoryView';
+import { DestinationsView } from './components/DestinationsView';
+import { LinuxCliView } from './components/LinuxCliView';
+
+const SETTINGS_STORAGE_KEY = 'framelx_settings_v1';
+const REMOTE_STORAGE_KEY = 'framelx_remote_profile_v1';
+
+const DEFAULT_SETTINGS: ProcessingSettings = {
+  aspectRatio: 'original',
+  customAspectW: 16,
+  customAspectH: 9,
+  fitMode: 'mirror',
+  anchorX: 0.5,
+  anchorY: 0.5,
+  blurRadius: 28,
+  solidColor: '#171a1e',
+  transparentBg: true,
+  removeColorKey: false,
+  colorKeyHex: '#ffffff',
+  colorKeyTolerance: 18,
+  format: 'image/webp',
+  quality: 0.86,
+  resizePreset: '1920',
+  customMaxWidth: 1920,
+  suffix: '_export',
+  autoSaveOnDrop: false,
+};
+
+const DEFAULT_REMOTE: RemoteProfile = {
+  protocol: 'sftp',
+  host: '',
+  port: '22',
+  username: '',
+  remoteDir: '/public_html/imagens',
+};
+
+const FIT_SHORT_LABELS: Record<ProcessingSettings['fitMode'], string> = {
+  crop: 'Corte auto',
+  mirror: 'Borda adapt.',
+  blur: 'Desfoque',
+  'ai-gradient': 'Gradiente IA',
+  solid: 'Cor sólida',
+};
+
+interface DirPickerWindow extends Window {
+  showDirectoryPicker?: (opts?: { mode?: 'read' | 'readwrite' }) => Promise<FileSystemDirectoryHandle>;
+}
+
+function loadSavedSettings(): ProcessingSettings {
+  try {
+    const raw = localStorage.getItem(SETTINGS_STORAGE_KEY);
+    if (!raw) return DEFAULT_SETTINGS;
+    return { ...DEFAULT_SETTINGS, ...JSON.parse(raw) };
+  } catch {
+    return DEFAULT_SETTINGS;
+  }
+}
+
+function loadSavedRemoteProfile(): RemoteProfile {
+  try {
+    const raw = localStorage.getItem(REMOTE_STORAGE_KEY);
+    if (!raw) return DEFAULT_REMOTE;
+    const parsed = JSON.parse(raw);
+    return {
+      protocol: parsed.protocol || 'sftp',
+      host: String(parsed.host ?? ''),
+      port: String(parsed.port ?? '22'),
+      username: String(parsed.username ?? ''),
+      remoteDir: String(parsed.remoteDir ?? '/public_html/imagens'),
+    };
+  } catch {
+    return DEFAULT_REMOTE;
+  }
+}
+
+type DrawerPanel = 'inspector' | 'remote' | null;
+
+export default function App() {
+  const [view, setView] = useState<AppView>('batch');
+  const [drawer, setDrawer] = useState<DrawerPanel>('inspector');
+  const [showFilmstrip, setShowFilmstrip] = useState(true);
+  const [compareMode, setCompareMode] = useState(false);
+  const [isCompactFocus, setIsCompactFocus] = useState(false);
+
+  const [settings, setSettings] = useState<ProcessingSettings>(loadSavedSettings);
+  const [queue, setQueue] = useState<QueuedImage[]>([]);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [isDraggingOver, setIsDraggingOver] = useState(false);
+  const [isExporting, setIsExporting] = useState(false);
+  const [isAnalyzingAi, setIsAnalyzingAi] = useState(false);
+  const [history, setHistory] = useState<HistoryRecord[]>([]);
+  const [notice, setNotice] = useState<{ type: 'ok' | 'error' | 'info'; text: string } | null>(null);
+
+  const [previewMetrics, setPreviewMetrics] = useState<{
+    targetWidth: number;
+    targetHeight: number;
+    estimatedBytes: number | null;
+  } | null>(null);
+
+  // Destination state
+  const [destination, setDestination] = useState<DestinationType>('zip');
+  const [localDirHandle, setLocalDirHandle] = useState<FileSystemDirectoryHandle | null>(null);
+  const [localFolderName, setLocalFolderName] = useState<string | null>(null);
+  const [remoteProfile, setRemoteProfile] = useState<RemoteProfile>(loadSavedRemoteProfile);
+  // Password strictly held in React memory only
+  const [remotePassword, setRemotePassword] = useState('');
+
+  // Google Drive state
+  const [driveUser, setDriveUser] = useState<User | null>(null);
+  const [driveFolders, setDriveFolders] = useState<DriveFolder[]>([]);
+  const [selectedDriveFolderId, setSelectedDriveFolderId] = useState<string | null>(null);
+  const [isDriveLoading, setIsDriveLoading] = useState(false);
+  const [isLoggingInDrive, setIsLoggingInDrive] = useState(false);
+  const [driveError, setDriveError] = useState<string | null>(null);
+
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const dragCounterRef = useRef(0);
+  const noticeTimerRef = useRef<number | null>(null);
+
+  const folderApiSupported = useMemo(
+    () => typeof window !== 'undefined' && typeof (window as DirPickerWindow).showDirectoryPicker === 'function',
+    []
+  );
+
+  const showNotice = useCallback((type: 'ok' | 'error' | 'info', text: string) => {
+    setNotice({ type, text });
+    if (noticeTimerRef.current) window.clearTimeout(noticeTimerRef.current);
+    noticeTimerRef.current = window.setTimeout(() => setNotice(null), 5000);
+  }, []);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify(settings));
+    } catch {
+      // Ignore storage quota errors
+    }
+  }, [settings]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(REMOTE_STORAGE_KEY, JSON.stringify(remoteProfile));
+    } catch {
+      // Ignore storage quota errors
+    }
+  }, [remoteProfile]);
+
+  useEffect(() => {
+    getAllHistory().then(setHistory);
+  }, []);
+
+  const loadFolders = useCallback(async (accessToken: string) => {
+    setIsDriveLoading(true);
+    setDriveError(null);
+    try {
+      const folders = await listDriveFolders(accessToken);
+      setDriveFolders(folders);
+    } catch (err: unknown) {
+      if (err instanceof Error && err.message === 'UNAUTHORIZED') {
+        setDriveUser(null);
+        setDriveFolders([]);
+        setDriveError('Sessão do Google Drive expirada. Conecte novamente.');
+      } else {
+        setDriveError('Não foi possível carregar as pastas do Google Drive.');
+      }
+    } finally {
+      setIsDriveLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    return initAuth(
+      (user, token) => {
+        setDriveUser(user);
+        loadFolders(token);
+      },
+      () => {
+        setDriveUser(null);
+        setDriveFolders([]);
+      }
+    );
+  }, [loadFolders]);
+
+  const handleDriveSignIn = async () => {
+    setIsLoggingInDrive(true);
+    setDriveError(null);
+    try {
+      const result = await googleSignIn();
+      setDriveUser(result.user);
+      await loadFolders(result.accessToken);
+      setDestination('drive');
+      showNotice('ok', 'Google Drive conectado com sucesso.');
+    } catch {
+      setDriveError('Conexão cancelada ou bloqueada. Permita pop-ups para entrar com o Google.');
+    } finally {
+      setIsLoggingInDrive(false);
+    }
+  };
+
+  const handleDriveSignOut = async () => {
+    await logoutGoogle();
+    setDriveUser(null);
+    setDriveFolders([]);
+    setSelectedDriveFolderId(null);
+    if (destination === 'drive') setDestination('zip');
+    showNotice('info', 'Conta Google desconectada.');
+  };
+
+  const handleRefreshDriveFolders = async () => {
+    const token = getAccessToken();
+    if (!token) {
+      setDriveUser(null);
+      setDriveError('Sessão expirada. Entre novamente com o Google.');
+      return;
+    }
+    await loadFolders(token);
+  };
+
+  const handleCreateDriveFolder = async (name: string) => {
+    const token = getAccessToken();
+    if (!token) {
+      setDriveError('Sessão expirada. Entre novamente com o Google.');
+      return;
+    }
+    setDriveError(null);
+    try {
+      const folder = await createDriveFolder(token, name);
+      setDriveFolders((prev) => [...prev, folder].sort((a, b) => a.name.localeCompare(b.name)));
+      setSelectedDriveFolderId(folder.id);
+      setDestination('drive');
+      showNotice('ok', `Pasta "${folder.name}" criada no Google Drive.`);
+    } catch {
+      setDriveError('Não foi possível criar a pasta no Google Drive.');
+    }
+  };
+
+  const handlePickLocalFolder = async () => {
+    const picker = (window as DirPickerWindow).showDirectoryPicker;
+    if (!picker) {
+      showNotice('error', 'Este navegador não suporta seleção direta de pasta. Use o modo ZIP.');
+      return;
+    }
+    try {
+      const handle = await picker({ mode: 'readwrite' });
+      setLocalDirHandle(handle);
+      setLocalFolderName(handle.name);
+      setDestination('local-folder');
+      showNotice('ok', `Pasta de destino definida: ${handle.name}`);
+    } catch {
+      // User cancelled picker
+    }
+  };
+
+  const updateSettings = useCallback((patch: Partial<ProcessingSettings>) => {
+    setSettings((prev) => ({ ...prev, ...patch }));
+  }, []);
+
+  const updateRemoteProfile = useCallback((patch: Partial<RemoteProfile>) => {
+    setRemoteProfile((prev) => ({ ...prev, ...patch }));
+  }, []);
+
+  const selectedImage = useMemo(
+    () => queue.find((item) => item.id === selectedId) ?? queue[0] ?? null,
+    [queue, selectedId]
+  );
+
+  const destinationSummary = useMemo(() => {
+    switch (destination) {
+      case 'local-folder':
+        return localFolderName ? `Pasta: ${localFolderName}` : 'Pasta local (selecione)';
+      case 'remote':
+        return remoteProfile.host.trim()
+          ? `${remoteProfile.protocol.toUpperCase()} · ${remoteProfile.host}`
+          : 'FTP / SFTP (configurar)';
+      case 'drive': {
+        if (!driveUser) return 'Google Drive';
+        const folder = driveFolders.find((f) => f.id === selectedDriveFolderId);
+        return folder ? `Drive · ${folder.name}` : 'Drive · Meu Drive';
+      }
+      case 'zip':
+      default:
+        return 'Pacote ZIP';
+    }
+  }, [destination, localFolderName, remoteProfile, driveUser, driveFolders, selectedDriveFolderId]);
+
+  const exportSingleItem = useCallback(
+    async (
+      item: QueuedImage,
+      zipCollector?: JSZip
+    ): Promise<{ ok: boolean; error?: string; outputSize?: number }> => {
+      const outputFilename = buildOutputFilename(item.name, settings);
+      setQueue((prev) =>
+        prev.map((q) => (q.id === item.id ? { ...q, status: 'processing', statusMessage: undefined } : q))
+      );
+
+      let width = item.originalWidth;
+      let height = item.originalHeight;
+      let thumbnailDataUrl = item.thumbUrl;
+      let outputSize = 0;
+
+      try {
+        const result = await processImageToBlob(item.previewUrl, settings, item.aiSuggestion);
+        width = result.width;
+        height = result.height;
+        thumbnailDataUrl = result.thumbnailDataUrl;
+        outputSize = result.blob.size;
+
+        if (destination === 'local-folder' && localDirHandle) {
+          const fh = await localDirHandle.getFileHandle(outputFilename, { create: true });
+          const writable = await fh.createWritable();
+          await writable.write(result.blob);
+          await writable.close();
+        } else if (destination === 'remote') {
+          if (!remoteProfile.host.trim() || !remoteProfile.username.trim()) {
+            throw new Error('Configure host e usuário FTP/SFTP.');
+          }
+          const imageBase64 = await blobToBase64(result.blob);
+          const res = await fetch('/api/remote/upload', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              ...remoteProfile,
+              password: remotePassword,
+              filename: outputFilename,
+              imageBase64,
+              mimeType: settings.format,
+            }),
+          });
+          const data = await res.json();
+          if (!res.ok) throw new Error(data.error || 'Falha no envio remoto.');
+        } else if (destination === 'drive') {
+          const token = getAccessToken();
+          if (!token) throw new Error('Conecte o Google Drive primeiro.');
+          await uploadBlobToDrive(token, result.blob, outputFilename, selectedDriveFolderId);
+        } else if (zipCollector) {
+          zipCollector.file(outputFilename, result.blob);
+        }
+
+        const record: HistoryRecord = {
+          id: `${Date.now()}_${Math.random().toString(16).slice(2)}`,
+          filename: item.name,
+          outputFilename,
+          thumbnailDataUrl,
+          originalWidth: item.originalWidth,
+          originalHeight: item.originalHeight,
+          outputWidth: width,
+          outputHeight: height,
+          originalSize: item.originalSize,
+          outputSize,
+          aspectRatio: settings.aspectRatio,
+          fitMode: settings.fitMode,
+          format: settings.format,
+          destination,
+          destinationLabel: destinationSummary,
+          timestamp: Date.now(),
+          status: 'saved',
+        };
+        await addHistoryRecord(record);
+        setHistory((prev) => [record, ...prev]);
+        setQueue((prev) =>
+          prev.map((q) =>
+            q.id === item.id ? { ...q, status: 'saved', outputSize, statusMessage: undefined } : q
+          )
+        );
+        return { ok: true, outputSize };
+      } catch (err: unknown) {
+        const msg = err instanceof Error ? err.message : 'Erro ao exportar imagem.';
+        const failRecord: HistoryRecord = {
+          id: `${Date.now()}_${Math.random().toString(16).slice(2)}`,
+          filename: item.name,
+          outputFilename,
+          thumbnailDataUrl,
+          originalWidth: item.originalWidth,
+          originalHeight: item.originalHeight,
+          outputWidth: width,
+          outputHeight: height,
+          originalSize: item.originalSize,
+          outputSize,
+          aspectRatio: settings.aspectRatio,
+          fitMode: settings.fitMode,
+          format: settings.format,
+          destination,
+          destinationLabel: destinationSummary,
+          timestamp: Date.now(),
+          status: 'error',
+          errorMessage: msg,
+        };
+        await addHistoryRecord(failRecord);
+        setHistory((prev) => [failRecord, ...prev]);
+        setQueue((prev) =>
+          prev.map((q) => (q.id === item.id ? { ...q, status: 'error', statusMessage: msg } : q))
+        );
+        return { ok: false, error: msg };
+      }
+    },
+    [
+      settings,
+      destination,
+      localDirHandle,
+      remoteProfile,
+      remotePassword,
+      selectedDriveFolderId,
+      destinationSummary,
+    ]
+  );
+
+  const ingestFiles = useCallback(
+    async (fileList: FileList | File[]) => {
+      const files = Array.from(fileList).filter(isAcceptedImageFile);
+      if (!files.length) {
+        showNotice(
+          'info',
+          'Nenhum formato suportado encontrado (use JPG, PNG, WebP, GIF, AVIF, HEIC ou JXL).'
+        );
+        return;
+      }
+
+      const added: QueuedImage[] = [];
+      let lastError: string | null = null;
+      for (const file of files) {
+        try {
+          const decoded = await decodeFileForPreview(file);
+          const thumbUrl = await createThumbFromFile(decoded.previewUrl, 140);
+          added.push({
+            id: `${Date.now()}_${Math.random().toString(16).slice(2)}`,
+            file,
+            name: file.name,
+            originalWidth: decoded.width,
+            originalHeight: decoded.height,
+            originalSize: file.size,
+            originalMime: file.type || 'image/png',
+            previewUrl: decoded.previewUrl,
+            thumbUrl,
+            status: 'ready',
+          });
+        } catch (err: unknown) {
+          lastError =
+            err instanceof Error
+              ? err.message
+              : `Não foi possível abrir ${file.name}.`;
+        }
+      }
+
+      if (!added.length) {
+        if (lastError) showNotice('error', lastError);
+        return;
+      }
+      if (lastError) {
+        showNotice('info', `${added.length} carregada(s). Aviso: ${lastError}`);
+      }
+      setQueue((prev) => [...prev, ...added]);
+      setSelectedId((prev) => prev ?? added[0].id);
+      setView('batch');
+
+      if (settings.autoSaveOnDrop && destination !== 'zip') {
+        for (const item of added) {
+          await exportSingleItem(item);
+        }
+      }
+    },
+    [settings.autoSaveOnDrop, destination, exportSingleItem, showNotice]
+  );
+
+  useEffect(() => {
+    const onDragEnter = (e: DragEvent) => {
+      if (!e.dataTransfer?.types.includes('Files')) return;
+      e.preventDefault();
+      dragCounterRef.current += 1;
+      setIsDraggingOver(true);
+    };
+    const onDragOver = (e: DragEvent) => {
+      if (!e.dataTransfer?.types.includes('Files')) return;
+      e.preventDefault();
+    };
+    const onDragLeave = (e: DragEvent) => {
+      e.preventDefault();
+      dragCounterRef.current = Math.max(0, dragCounterRef.current - 1);
+      if (dragCounterRef.current === 0) setIsDraggingOver(false);
+    };
+    const onDrop = (e: DragEvent) => {
+      e.preventDefault();
+      dragCounterRef.current = 0;
+      setIsDraggingOver(false);
+      if (e.dataTransfer?.files?.length) {
+        ingestFiles(e.dataTransfer.files);
+      }
+    };
+
+    window.addEventListener('dragenter', onDragEnter);
+    window.addEventListener('dragover', onDragOver);
+    window.addEventListener('dragleave', onDragLeave);
+    window.addEventListener('drop', onDrop);
+    return () => {
+      window.removeEventListener('dragenter', onDragEnter);
+      window.removeEventListener('dragover', onDragOver);
+      window.removeEventListener('dragleave', onDragLeave);
+      window.removeEventListener('drop', onDrop);
+    };
+  }, [ingestFiles]);
+
+  const handleExportBatch = async () => {
+    if (!queue.length || isExporting) return;
+
+    if (destination === 'local-folder' && !localDirHandle) {
+      setDrawer('remote');
+      showNotice('info', 'Escolha uma pasta local de destino ou altere para ZIP.');
+      return;
+    }
+    if (destination === 'remote' && (!remoteProfile.host.trim() || !remoteProfile.username.trim())) {
+      setDrawer('remote');
+      showNotice('info', 'Preencha host e usuário FTP/SFTP antes de exportar.');
+      return;
+    }
+    if (destination === 'drive' && !getAccessToken()) {
+      setView('destinations');
+      showNotice('info', 'Conecte sua conta Google Drive antes de exportar.');
+      return;
+    }
+
+    setIsExporting(true);
+    const useZip = destination === 'zip';
+    const zip = useZip ? new JSZip() : undefined;
+    let okCount = 0;
+    let errCount = 0;
+
+    for (const item of queue) {
+      const res = await exportSingleItem(item, zip);
+      if (res.ok) okCount++;
+      else errCount++;
+    }
+
+    if (zip && okCount > 0) {
+      const zipBlob = await zip.generateAsync({ type: 'blob' });
+      const url = URL.createObjectURL(zipBlob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `mopukuxc-lote-${new Date().toISOString().slice(0, 10)}.zip`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+    }
+
+    setIsExporting(false);
+
+    if (errCount === 0) {
+      showNotice(
+        'ok',
+        `${okCount} ${okCount === 1 ? 'imagem exportada' : 'imagens exportadas'} com sucesso.`
+      );
+    } else {
+      showNotice('error', `${okCount} salva(s), ${errCount} com falha.`);
+    }
+  };
+
+  const handleAnalyzeSelectedAi = async () => {
+    if (!selectedImage || isAnalyzingAi) return;
+    setIsAnalyzingAi(true);
+    setQueue((prev) =>
+      prev.map((q) => (q.id === selectedImage.id ? { ...q, status: 'analyzing' } : q))
+    );
+
+    try {
+      const payload = await createAnalysisPayload(selectedImage.previewUrl);
+      const res = await fetch('/api/ai/analyze-background', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          imageBase64: payload.base64,
+          mimeType: payload.mimeType,
+          targetAspect: getAspectLabel(settings),
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Falha ao analisar imagem.');
+
+      const suggestion: AiFramingSuggestion = {
+        anchorX: data.anchorX,
+        anchorY: data.anchorY,
+        bgColorStart: data.bgColorStart,
+        bgColorEnd: data.bgColorEnd,
+        gradientAngle: data.gradientAngle,
+        blurRadius: data.blurRadius,
+        note: data.note,
+      };
+
+      setQueue((prev) =>
+        prev.map((q) =>
+          q.id === selectedImage.id ? { ...q, status: 'ready', aiSuggestion: suggestion } : q
+        )
+      );
+      setSettings((prev) => ({
+        ...prev,
+        anchorX: suggestion.anchorX,
+        anchorY: suggestion.anchorY,
+        blurRadius: suggestion.blurRadius,
+        fitMode: prev.fitMode === 'crop' ? 'crop' : 'ai-gradient',
+      }));
+      showNotice('ok', suggestion.note);
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Erro na análise de IA.';
+      setQueue((prev) =>
+        prev.map((q) => (q.id === selectedImage.id ? { ...q, status: 'ready' } : q))
+      );
+      showNotice('error', msg);
+    } finally {
+      setIsAnalyzingAi(false);
+    }
+  };
+
+  const handleRemoveQueueItem = (id: string) => {
+    setQueue((prev) => {
+      const target = prev.find((q) => q.id === id);
+      if (target) URL.revokeObjectURL(target.previewUrl);
+      const next = prev.filter((q) => q.id !== id);
+      if (selectedId === id) {
+        setSelectedId(next[0]?.id ?? null);
+      }
+      return next;
+    });
+  };
+
+  const handleClearQueue = () => {
+    for (const item of queue) URL.revokeObjectURL(item.previewUrl);
+    setQueue([]);
+    setSelectedId(null);
+    setPreviewMetrics(null);
+  };
+
+  const handleDeleteHistory = async (id: string) => {
+    await deleteHistoryRecord(id);
+    setHistory((prev) => prev.filter((h) => h.id !== id));
+  };
+
+  const handleClearHistory = async () => {
+    await clearAllHistory();
+    setHistory([]);
+    showNotice('info', 'Histórico local limpo.');
+  };
+
+  const handleToggleDrawer = (target: 'inspector' | 'remote') => {
+    setDrawer((prev) => (prev === target ? null : target));
+    setIsCompactFocus(false);
+  };
+
+  const activeFormatTag = getFormatShortLabel(settings.format).toUpperCase();
+  const quickRatios: AspectRatioOption[] = [
+    'original',
+    '1:1',
+    '16:9',
+    '9:16',
+    '4:3',
+    '3:4',
+    '4:5',
+    '5:4',
+    '1.9:1',
+  ];
+
+  return (
+    <div className="h-screen w-screen overflow-hidden flex flex-col bg-[#1f2226] text-[#dfe3e8] select-none">
+      {/* Hidden multi-file picker */}
+      <input
+        ref={fileInputRef}
+        type="file"
+        multiple
+        accept="image/*,.jpg,.jpeg,.png,.webp,.gif,.avif,.heic,.heif,.jxl,.bmp,.tif,.tiff"
+        className="hidden"
+        onChange={(e) => {
+          if (e.target.files?.length) ingestFiles(e.target.files);
+          e.target.value = '';
+        }}
+      />
+
+      {/* Row 1: Compact OS-style Window Titlebar (28px, exact NotepadLX proportion) */}
+      <div className="h-[28px] shrink-0 px-3 bg-[#181a1d] border-b border-[#262a30] flex items-center justify-between text-[11.5px]">
+        <span className="text-slate-300 font-medium truncate">
+          MopukuXC — Processador de Imagens em Lote para Linux
+        </span>
+        <div className="flex items-center gap-2 text-slate-400">
+          <button
+            type="button"
+            title="Ocultar ou mostrar painel lateral"
+            onClick={() => setDrawer((d) => (d ? null : 'inspector'))}
+            className="hover:text-white p-0.5 transition-colors"
+          >
+            <Minus className="w-3 h-3" aria-hidden="true" />
+          </button>
+          <button
+            type="button"
+            title={isCompactFocus ? 'Sair do modo foco' : 'Modo foco na prévia'}
+            onClick={() => {
+              const next = !isCompactFocus;
+              setIsCompactFocus(next);
+              setDrawer(next ? null : 'inspector');
+              setShowFilmstrip(!next);
+            }}
+            className="hover:text-white p-0.5 transition-colors"
+          >
+            {isCompactFocus ? (
+              <Minimize2 className="w-3 h-3" aria-hidden="true" />
+            ) : (
+              <Maximize2 className="w-3 h-3" aria-hidden="true" />
+            )}
+          </button>
+        </div>
+      </div>
+
+      {/* Row 2: Brand + Menu Bar (30px, compact NotepadLX proportion) */}
+      <header className="h-[30px] shrink-0 px-3 bg-[#1f2226] border-b border-[#2d323a] flex items-center justify-between gap-4">
+        <div className="flex items-center gap-4 min-w-0 overflow-x-auto">
+          <button
+            type="button"
+            onClick={() => setView('batch')}
+            className="flex items-center gap-1.5 whitespace-nowrap shrink-0 focus-visible:outline-none"
+          >
+            <MopukuIcon className="w-[18px] h-[18px] shrink-0" />
+            <span className="font-display text-[13px] font-bold tracking-tight leading-none">
+              <span className="text-white">Mopuku</span>
+              <span className="text-[#00b8d4]">XC</span>
+            </span>
+          </button>
+
+          <nav className="flex items-center gap-3.5 text-[12px] text-slate-300" aria-label="Menu principal">
+            <button
+              type="button"
+              onClick={() => fileInputRef.current?.click()}
+              className="hover:text-white whitespace-nowrap shrink-0 transition-colors"
+            >
+              Arquivo
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setView('batch');
+                setDrawer('inspector');
+              }}
+              className={`hover:text-white whitespace-nowrap shrink-0 transition-colors ${
+                view === 'batch' && drawer === 'inspector' ? 'text-white' : ''
+              }`}
+            >
+              Ajustes
+            </button>
+            <button
+              type="button"
+              onClick={() => setView('destinations')}
+              className={`hover:text-white whitespace-nowrap shrink-0 transition-colors ${
+                view === 'destinations' ? 'text-[#4dd7ee]' : ''
+              }`}
+            >
+              Destinos
+            </button>
+            <button
+              type="button"
+              onClick={() => setView('history')}
+              className={`hover:text-white whitespace-nowrap shrink-0 transition-colors ${
+                view === 'history' ? 'text-[#4dd7ee]' : ''
+              }`}
+            >
+              Histórico
+            </button>
+            <button
+              type="button"
+              onClick={() => setView('linux')}
+              className={`hover:text-white whitespace-nowrap shrink-0 transition-colors ${
+                view === 'linux' ? 'text-[#4dd7ee]' : ''
+              }`}
+            >
+              Linux CLI
+            </button>
+          </nav>
+        </div>
+
+        <div className="hidden sm:flex items-center gap-1.5 text-[11.5px] text-slate-400 shrink-0">
+          <Globe className="w-3.5 h-3.5" aria-hidden="true" />
+          <span>PT</span>
+        </div>
+      </header>
+
+      {/* Row 3: Icon Toolbar (34px, compact NotepadLX density & dividers) */}
+      <div className="h-[34px] shrink-0 px-2.5 bg-[#1f2226] border-b border-[#2d323a] flex items-center justify-between gap-2 overflow-x-auto">
+        <div className="flex items-center gap-1">
+          {/* File actions */}
+          <button
+            type="button"
+            onClick={() => fileInputRef.current?.click()}
+            title="Adicionar imagens"
+            aria-label="Adicionar imagens"
+            className="w-[26px] h-[26px] rounded flex items-center justify-center text-slate-300 hover:text-white hover:bg-white/[0.06] transition-colors"
+          >
+            <FilePlus2 className="w-4 h-4" aria-hidden="true" />
+          </button>
+
+          <button
+            type="button"
+            onClick={handlePickLocalFolder}
+            disabled={!folderApiSupported}
+            title="Escolher pasta de destino local"
+            aria-label="Escolher pasta de destino local"
+            className="w-[26px] h-[26px] rounded flex items-center justify-center text-slate-300 hover:text-white hover:bg-white/[0.06] disabled:opacity-35 transition-colors"
+          >
+            <FolderOpen className="w-4 h-4" aria-hidden="true" />
+          </button>
+
+          <button
+            type="button"
+            onClick={handleExportBatch}
+            disabled={isExporting || queue.length === 0}
+            title="Exportar lote"
+            aria-label="Exportar lote"
+            className="relative w-[26px] h-[26px] rounded flex items-center justify-center text-slate-300 hover:text-white hover:bg-white/[0.06] disabled:opacity-35 transition-colors"
+          >
+            {isExporting ? (
+              <Loader2 className="w-4 h-4 animate-spin text-[#00b8d4]" aria-hidden="true" />
+            ) : (
+              <Download className="w-4 h-4" aria-hidden="true" />
+            )}
+            {queue.length > 0 && !isExporting && (
+              <span className="absolute -top-0.5 -right-0.5 min-w-[14px] h-[14px] px-1 rounded-full bg-[#e05252] text-[9.5px] font-bold text-white flex items-center justify-center tabular-nums leading-none">
+                {queue.length}
+              </span>
+            )}
+          </button>
+
+          <button
+            type="button"
+            onClick={handleClearQueue}
+            disabled={queue.length === 0}
+            title="Limpar fila"
+            aria-label="Limpar fila"
+            className="w-[26px] h-[26px] rounded flex items-center justify-center text-slate-400 hover:text-white hover:bg-white/[0.06] disabled:opacity-30 transition-colors"
+          >
+            <X className="w-4 h-4" aria-hidden="true" />
+          </button>
+
+          <div className="w-px h-4 bg-[#343a44] mx-1.5" aria-hidden="true" />
+
+          {/* Quick aspect ratio toggle */}
+          {quickRatios.map((ratio) => {
+            const active = settings.aspectRatio === ratio;
+            return (
+              <button
+                key={ratio}
+                type="button"
+                onClick={() => updateSettings({ aspectRatio: ratio })}
+                className={`h-[24px] px-2 rounded text-[11px] font-mono transition-colors whitespace-nowrap ${
+                  active
+                    ? 'bg-[#00b8d4]/18 text-[#4dd7ee] border border-[#00b8d4]/50'
+                    : 'text-slate-400 border border-transparent hover:text-white hover:bg-white/[0.05]'
+                }`}
+              >
+                {ratio === 'original' ? 'Orig' : ratio}
+              </button>
+            );
+          })}
+
+          <div className="w-px h-4 bg-[#343a44] mx-1.5" aria-hidden="true" />
+
+          {/* View & AI actions */}
+          <button
+            type="button"
+            onClick={() => setCompareMode((prev) => !prev)}
+            disabled={!selectedImage}
+            title="Comparar antes e depois"
+            aria-label="Comparar antes e depois"
+            className={`w-[26px] h-[26px] rounded flex items-center justify-center transition-colors disabled:opacity-35 ${
+              compareMode
+                ? 'bg-[#00b8d4]/18 text-[#4dd7ee] border border-[#00b8d4]/50'
+                : 'text-slate-300 hover:text-white hover:bg-white/[0.06]'
+            }`}
+          >
+            <SplitSquareHorizontal className="w-4 h-4" aria-hidden="true" />
+          </button>
+
+          <button
+            type="button"
+            onClick={handleAnalyzeSelectedAi}
+            disabled={!selectedImage || isAnalyzingAi}
+            title="Analisar foco e cores com IA"
+            aria-label="Analisar foco e cores com IA"
+            className="w-[26px] h-[26px] rounded flex items-center justify-center text-slate-300 hover:text-[#4dd7ee] hover:bg-white/[0.06] disabled:opacity-35 transition-colors"
+          >
+            {isAnalyzingAi ? (
+              <Loader2 className="w-4 h-4 animate-spin text-[#00b8d4]" aria-hidden="true" />
+            ) : (
+              <Sparkles className="w-4 h-4" aria-hidden="true" />
+            )}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setShowFilmstrip((prev) => !prev)}
+            title="Mostrar ou ocultar miniaturas da fila"
+            aria-label="Mostrar ou ocultar miniaturas da fila"
+            className={`w-[26px] h-[26px] rounded flex items-center justify-center transition-colors ${
+              showFilmstrip
+                ? 'bg-[#00b8d4]/18 text-[#4dd7ee] border border-[#00b8d4]/50'
+                : 'text-slate-300 hover:text-white hover:bg-white/[0.06]'
+            }`}
+          >
+            <LayoutList className="w-4 h-4" aria-hidden="true" />
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setDrawer((prev) => (prev ? null : 'inspector'))}
+            title="Alternar painel lateral"
+            aria-label="Alternar painel lateral"
+            className="w-[26px] h-[26px] rounded flex items-center justify-center text-slate-300 hover:text-white hover:bg-white/[0.06] transition-colors"
+          >
+            <PanelLeft className="w-4 h-4" aria-hidden="true" />
+          </button>
+        </div>
+
+        <button
+          type="button"
+          onClick={handleExportBatch}
+          disabled={isExporting || queue.length === 0}
+          className="h-[24px] px-3 rounded text-[11.5px] font-semibold bg-[#00b8d4] hover:bg-[#22cbe6] text-[#0b121a] disabled:opacity-40 disabled:cursor-not-allowed transition-colors whitespace-nowrap shrink-0"
+        >
+          {isExporting
+            ? 'Exportando…'
+            : queue.length > 0
+            ? `Exportar (${queue.length})`
+            : 'Exportar'}
+        </button>
+      </div>
+
+      {/* Inline notification strip */}
+      {notice && (
+        <div
+          className={`px-3 py-1.5 text-[11.5px] flex items-center justify-between gap-2 border-b ${
+            notice.type === 'ok'
+              ? 'bg-[#172721] border-[#2ec27e]/30 text-[#8ff0b9]'
+              : notice.type === 'error'
+              ? 'bg-[#2c1a1c] border-[#e01b24]/35 text-[#ff9f9b]'
+              : 'bg-[#17242c] border-[#00b8d4]/30 text-[#9de8f5]'
+          }`}
+          role="status"
+        >
+          <div className="flex items-center gap-2 min-w-0">
+            {notice.type === 'ok' ? (
+              <CheckCircle2 className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+            ) : (
+              <AlertCircle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+            )}
+            <span className="truncate">{notice.text}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setNotice(null)}
+            aria-label="Fechar aviso"
+            className="opacity-70 hover:opacity-100 shrink-0"
+          >
+            <X className="w-3.5 h-3.5" aria-hidden="true" />
+          </button>
+        </div>
+      )}
+
+      {/* Main Body: Activity Rail + Side Drawer + Tabbed Canvas */}
+      <div className="flex-1 min-h-0 flex overflow-hidden">
+        {/* Far-Left Activity Bar (44px, exact NotepadLX proportion) */}
+        <nav
+          className="w-[44px] shrink-0 bg-[#1a1d21] border-r border-[#2d323a] flex flex-col items-center py-2 gap-1.5"
+          aria-label="Painéis laterais"
+        >
+          <button
+            type="button"
+            onClick={() => {
+              setView('batch');
+              handleToggleDrawer('inspector');
+            }}
+            title="Ajustes de corte e fundo"
+            aria-label="Ajustes de corte e fundo"
+            className={`w-[32px] h-[32px] rounded flex items-center justify-center transition-colors border ${
+              drawer === 'inspector'
+                ? 'bg-[#00b8d4]/15 border-[#00b8d4]/50 text-[#4dd7ee]'
+                : 'border-transparent text-slate-400 hover:text-white hover:bg-white/[0.05]'
+            }`}
+          >
+            <SlidersHorizontal className="w-4 h-4" aria-hidden="true" />
+          </button>
+
+          <button
+            type="button"
+            onClick={() => handleToggleDrawer('remote')}
+            title="FTP / SFTP e Google Drive"
+            aria-label="FTP / SFTP e Google Drive"
+            className={`w-[32px] h-[32px] rounded flex items-center justify-center transition-colors border ${
+              drawer === 'remote'
+                ? 'bg-[#00b8d4]/15 border-[#00b8d4]/50 text-[#4dd7ee]'
+                : 'border-transparent text-slate-400 hover:text-white hover:bg-white/[0.05]'
+            }`}
+          >
+            <Server className="w-4 h-4" aria-hidden="true" />
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setView('history')}
+            title="Histórico de processamento"
+            aria-label="Histórico de processamento"
+            className={`w-[32px] h-[32px] rounded flex items-center justify-center transition-colors border ${
+              view === 'history'
+                ? 'bg-[#00b8d4]/15 border-[#00b8d4]/50 text-[#4dd7ee]'
+                : 'border-transparent text-slate-400 hover:text-white hover:bg-white/[0.05]'
+            }`}
+          >
+            <History className="w-4 h-4" aria-hidden="true" />
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setView('linux')}
+            title="Script Linux CLI (Ubuntu/Debian)"
+            aria-label="Script Linux CLI"
+            className={`w-[32px] h-[32px] rounded flex items-center justify-center transition-colors border ${
+              view === 'linux'
+                ? 'bg-[#00b8d4]/15 border-[#00b8d4]/50 text-[#4dd7ee]'
+                : 'border-transparent text-slate-400 hover:text-white hover:bg-white/[0.05]'
+            }`}
+          >
+            <Terminal className="w-4 h-4" aria-hidden="true" />
+          </button>
+        </nav>
+
+        {/* Collapsible Side Drawer (248px, matching NotepadLX screenshot) */}
+        {drawer === 'inspector' && (
+          <InspectorSidebar
+            settings={settings}
+            onChange={updateSettings}
+            destination={destination}
+            destinationSummary={destinationSummary}
+            onOpenDestinations={() => setDrawer('remote')}
+            canAnalyzeAi={Boolean(selectedImage)}
+            isAnalyzingAi={isAnalyzingAi}
+            onAnalyzeAi={handleAnalyzeSelectedAi}
+            onCloseDrawer={() => setDrawer(null)}
+          />
+        )}
+
+        {drawer === 'remote' && (
+          <RemoteDrawer
+            destination={destination}
+            onSelectDestination={setDestination}
+            localFolderName={localFolderName}
+            folderApiSupported={folderApiSupported}
+            onPickLocalFolder={handlePickLocalFolder}
+            remoteProfile={remoteProfile}
+            remotePassword={remotePassword}
+            onChangeRemoteProfile={updateRemoteProfile}
+            onChangeRemotePassword={setRemotePassword}
+            driveUser={driveUser}
+            driveFolders={driveFolders}
+            selectedDriveFolderId={selectedDriveFolderId}
+            onSelectDriveFolder={setSelectedDriveFolderId}
+            onDriveSignIn={handleDriveSignIn}
+            onOpenFullDestinations={() => setView('destinations')}
+            onCloseDrawer={() => setDrawer(null)}
+          />
+        )}
+
+        {/* Center Document Area */}
+        <div className="flex-1 min-w-0 min-h-0 flex flex-col overflow-hidden bg-[#22262d]">
+          {/* Document Tab Bar (34px, exact NotepadLX tab styling) */}
+          <div className="h-[34px] shrink-0 bg-[#1a1d21] border-b border-[#2d323a] flex items-center overflow-x-auto">
+            {queue.map((item) => {
+              const active = view === 'batch' && selectedImage?.id === item.id;
+              return (
+                <div
+                  key={item.id}
+                  role="tab"
+                  aria-selected={active}
+                  tabIndex={0}
+                  onClick={() => {
+                    setSelectedId(item.id);
+                    setView('batch');
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      setSelectedId(item.id);
+                      setView('batch');
+                    }
+                  }}
+                  className={`group h-full px-3 flex items-center gap-2 border-r border-[#2d323a] cursor-pointer text-[12px] whitespace-nowrap shrink-0 transition-colors ${
+                    active
+                      ? 'bg-[#22262d] text-white border-t-2 border-t-[#00b8d4]'
+                      : 'bg-[#1a1d21] text-slate-400 border-t-2 border-t-transparent hover:text-slate-200 hover:bg-[#1e2228]'
+                  }`}
+                >
+                  <span className="font-mono text-[10px] font-semibold text-[#e06c75]">
+                    {activeFormatTag}
+                  </span>
+                  <span className="max-w-[140px] truncate">{item.name}</span>
+                  {item.status === 'ready' && (
+                    <span className="w-1.5 h-1.5 rounded-full bg-[#e06c75]/80" title="Pronta" />
+                  )}
+                  {item.status === 'saved' && (
+                    <span className="w-1.5 h-1.5 rounded-full bg-[#2ec27e]" title="Salva" />
+                  )}
+                  {item.status === 'error' && (
+                    <span className="w-1.5 h-1.5 rounded-full bg-[#e01b24]" title="Erro" />
+                  )}
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      handleRemoveQueueItem(item.id);
+                    }}
+                    aria-label={`Fechar ${item.name}`}
+                    className="text-slate-500 hover:text-white ml-0.5 rounded"
+                  >
+                    <X className="w-3 h-3" aria-hidden="true" />
+                  </button>
+                </div>
+              );
+            })}
+
+            {queue.length === 0 && view === 'batch' && (
+              <div className="h-full px-3 flex items-center gap-2 border-r border-[#2d323a] bg-[#22262d] text-white border-t-2 border-t-[#00b8d4] text-[12px] whitespace-nowrap shrink-0">
+                <span className="font-mono text-[10px] font-semibold text-[#00b8d4]">IMG</span>
+                <span>novo-lote</span>
+              </div>
+            )}
+
+            {view === 'history' && (
+              <div className="h-full px-3 flex items-center gap-2 border-r border-[#2d323a] bg-[#22262d] text-white border-t-2 border-t-[#00b8d4] text-[12px] whitespace-nowrap shrink-0">
+                <span className="font-mono text-[10px] font-semibold text-[#00b8d4]">LOG</span>
+                <span>Histórico</span>
+                <button
+                  type="button"
+                  onClick={() => setView('batch')}
+                  aria-label="Fechar histórico"
+                  className="text-slate-500 hover:text-white"
+                >
+                  <X className="w-3 h-3" aria-hidden="true" />
+                </button>
+              </div>
+            )}
+
+            {view === 'destinations' && (
+              <div className="h-full px-3 flex items-center gap-2 border-r border-[#2d323a] bg-[#22262d] text-white border-t-2 border-t-[#00b8d4] text-[12px] whitespace-nowrap shrink-0">
+                <span className="font-mono text-[10px] font-semibold text-[#00b8d4]">NET</span>
+                <span>Destinos</span>
+                <button
+                  type="button"
+                  onClick={() => setView('batch')}
+                  aria-label="Fechar destinos"
+                  className="text-slate-500 hover:text-white"
+                >
+                  <X className="w-3 h-3" aria-hidden="true" />
+                </button>
+              </div>
+            )}
+
+            {view === 'linux' && (
+              <div className="h-full px-3 flex items-center gap-2 border-r border-[#2d323a] bg-[#22262d] text-white border-t-2 border-t-[#00b8d4] text-[12px] whitespace-nowrap shrink-0">
+                <span className="font-mono text-[10px] font-semibold text-[#00b8d4]">SH</span>
+                <span>framelx-batch.sh</span>
+                <button
+                  type="button"
+                  onClick={() => setView('batch')}
+                  aria-label="Fechar script Linux"
+                  className="text-slate-500 hover:text-white"
+                >
+                  <X className="w-3 h-3" aria-hidden="true" />
+                </button>
+              </div>
+            )}
+
+            <button
+              type="button"
+              onClick={() => fileInputRef.current?.click()}
+              title="Adicionar imagens ao lote"
+              aria-label="Adicionar imagens ao lote"
+              className="h-full px-2.5 flex items-center justify-center text-slate-400 hover:text-white hover:bg-white/[0.04] shrink-0"
+            >
+              <Plus className="w-3.5 h-3.5" aria-hidden="true" />
+            </button>
+          </div>
+
+          {/* Active Workspace Pane */}
+          <main className="flex-1 min-h-0 flex flex-col overflow-hidden">
+            {view === 'batch' && (
+              <>
+                <PreviewCanvas
+                  image={selectedImage}
+                  settings={settings}
+                  isDraggingOver={isDraggingOver}
+                  compareMode={compareMode}
+                  onAddFilesClick={() => fileInputRef.current?.click()}
+                  onMetricsUpdate={setPreviewMetrics}
+                />
+
+                {showFilmstrip && queue.length > 0 && (
+                  <div className="h-[88px] shrink-0 px-3 py-2 bg-[#1a1d21] border-t border-[#2d323a] flex items-center gap-2 overflow-x-auto">
+                    {queue.map((item) => {
+                      const active = selectedImage?.id === item.id;
+                      const dims = computeTargetDimensions(
+                        item.originalWidth,
+                        item.originalHeight,
+                        settings
+                      );
+                      return (
+                        <div
+                          key={item.id}
+                          role="button"
+                          tabIndex={0}
+                          onClick={() => setSelectedId(item.id)}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter' || e.key === ' ') {
+                              e.preventDefault();
+                              setSelectedId(item.id);
+                            }
+                          }}
+                          className={`h-[70px] w-[170px] shrink-0 rounded border p-1.5 flex items-center gap-2 cursor-pointer transition-colors ${
+                            active
+                              ? 'bg-[#252a33] border-[#00b8d4]'
+                              : 'bg-[#1f2227] border-[#2d323a] hover:border-[#414854]'
+                          }`}
+                        >
+                          <img
+                            src={item.thumbUrl}
+                            alt={item.name}
+                            referrerPolicy="no-referrer"
+                            className="w-14 h-14 rounded-sm object-cover bg-[#111317] shrink-0"
+                          />
+                          <div className="min-w-0 flex-1">
+                            <div className="text-[11px] font-medium text-white truncate">
+                              {item.name}
+                            </div>
+                            <div className="text-[10px] font-mono tabular-nums text-slate-400">
+                              {dims.width}×{dims.height}
+                            </div>
+                            <div className="text-[10px] mt-0.5">
+                              {item.status === 'saved' && (
+                                <span className="text-[#57d99b]">Salva</span>
+                              )}
+                              {item.status === 'processing' && (
+                                <span className="text-[#4dd7ee]">Salvando…</span>
+                              )}
+                              {item.status === 'analyzing' && (
+                                <span className="text-[#4dd7ee]">IA…</span>
+                              )}
+                              {item.status === 'error' && (
+                                <span className="text-[#f66151]">Erro</span>
+                              )}
+                              {item.status === 'ready' && (
+                                <span className="text-slate-400">Pronta</span>
+                              )}
+                            </div>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </>
+            )}
+
+            {view === 'history' && (
+              <HistoryView
+                records={history}
+                onDeleteRecord={handleDeleteHistory}
+                onClearAll={handleClearHistory}
+              />
+            )}
+
+            {view === 'destinations' && (
+              <DestinationsView
+                destination={destination}
+                onSelectDestination={setDestination}
+                localFolderName={localFolderName}
+                folderApiSupported={folderApiSupported}
+                onPickLocalFolder={handlePickLocalFolder}
+                remoteProfile={remoteProfile}
+                remotePassword={remotePassword}
+                onChangeRemoteProfile={updateRemoteProfile}
+                onChangeRemotePassword={setRemotePassword}
+                driveUser={driveUser}
+                driveFolders={driveFolders}
+                selectedDriveFolderId={selectedDriveFolderId}
+                isDriveLoading={isDriveLoading}
+                isLoggingInDrive={isLoggingInDrive}
+                driveError={driveError}
+                onDriveSignIn={handleDriveSignIn}
+                onDriveSignOut={handleDriveSignOut}
+                onRefreshDriveFolders={handleRefreshDriveFolders}
+                onSelectDriveFolder={setSelectedDriveFolderId}
+                onCreateDriveFolder={handleCreateDriveFolder}
+              />
+            )}
+
+            {view === 'linux' && (
+              <LinuxCliView settings={settings} remoteProfile={remoteProfile} />
+            )}
+          </main>
+        </div>
+      </div>
+
+      {/* Row 4: Bottom Status Bar (24px, exact NotepadLX height & layout) */}
+      <footer className="h-[24px] shrink-0 px-3 bg-[#1a1d21] border-t border-[#2d323a] flex items-center justify-between gap-4 text-[11px] font-mono tabular-nums text-slate-400">
+        <div className="flex items-center gap-2.5 min-w-0 truncate">
+          <span className="text-slate-200 font-semibold">{activeFormatTag}</span>
+          {selectedImage ? (
+            <>
+              <span>
+                {selectedImage.originalWidth}×{selectedImage.originalHeight}
+                {previewMetrics
+                  ? ` → ${previewMetrics.targetWidth}×${previewMetrics.targetHeight}`
+                  : ''}
+              </span>
+              <span aria-hidden="true">·</span>
+              <span>
+                {formatBytes(selectedImage.originalSize)}
+                {previewMetrics?.estimatedBytes
+                  ? ` → ~${formatBytes(previewMetrics.estimatedBytes)}`
+                  : ''}
+              </span>
+            </>
+          ) : (
+            <span>0 arquivos</span>
+          )}
+          {queue.length > 0 && (
+            <>
+              <span aria-hidden="true">·</span>
+              <span>
+                {queue.length} {queue.length === 1 ? 'imagem' : 'imagens'}
+              </span>
+            </>
+          )}
+        </div>
+
+        <div className="hidden sm:flex items-center gap-3 shrink-0">
+          <span>{getAspectLabel(settings)}</span>
+          <span>{FIT_SHORT_LABELS[settings.fitMode]}</span>
+          <span>{destinationSummary}</span>
+          {settings.format !== 'image/png' && settings.format !== 'image/gif' ? (
+            <span>{Math.round(settings.quality * 100)}%</span>
+          ) : (
+            <span>{settings.transparentBg ? 'Alpha ON' : 'Opaco'}</span>
+          )}
+        </div>
+      </footer>
+    </div>
+  );
+}

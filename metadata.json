@@ -1,0 +1,6 @@
+{
+  "name": "FrameLX",
+  "description": "Processador de imagens em lote para Ubuntu e Debian com corte automático, preenchimento inteligente, exportação local, FTP/SFTP e Google Drive.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
