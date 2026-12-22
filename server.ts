@@ -1,6 +1,7 @@
 import 'dotenv/config';
 import express, { Request, Response } from 'express';
 import dns from 'node:dns/promises';
+import http from 'node:http';
 import net from 'node:net';
 import { execFile } from 'node:child_process';
 import crypto from 'node:crypto';
@@ -619,12 +620,19 @@ app.post('/api/remote/upload', async (req: Request, res: Response) => {
 });
 
 async function startServer() {
+  const httpServer = http.createServer(app);
+  let viteServer: { close: () => Promise<void> } | null = null;
+
   if (!isProduction) {
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
-      server: { middlewareMode: true },
+      server: {
+        middlewareMode: true,
+        ws: process.env.DISABLE_HMR === 'true' ? false : { server: httpServer },
+      },
       appType: 'spa',
     });
+    viteServer = vite;
     app.use(vite.middlewares);
   } else {
     const distPath = path.resolve(__dirname, 'dist');
@@ -636,7 +644,41 @@ async function startServer() {
     }
   }
 
-  app.listen(PORT, HOST, () => {
+  let shuttingDown = false;
+  const shutdown = async () => {
+    if (shuttingDown) return;
+    shuttingDown = true;
+    if (viteServer) {
+      await viteServer.close().catch(() => {});
+    }
+    httpServer.close(() => {
+      process.exit(0);
+    });
+    setTimeout(() => process.exit(0), 2000).unref();
+  };
+
+  process.once('SIGINT', () => {
+    void shutdown();
+  });
+  process.once('SIGTERM', () => {
+    void shutdown();
+  });
+
+  httpServer.on('error', async (err: NodeJS.ErrnoException) => {
+    if (err.code === 'EADDRINUSE') {
+      console.error(
+        `Port ${PORT} is already in use on ${HOST}. Stop the existing server process or set PORT to another value.`
+      );
+    } else {
+      console.error('Server error:', err);
+    }
+    if (viteServer) {
+      await viteServer.close().catch(() => {});
+    }
+    process.exit(1);
+  });
+
+  httpServer.listen(PORT, HOST, () => {
     console.log(`MopukuXC server running on http://${HOST}:${PORT}`);
   });
 }

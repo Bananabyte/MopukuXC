@@ -1,71 +1,87 @@
 <div align="center">
-  <img src="packaging/mopukuxc.svg" alt="MopukuXC" width="84" height="84" />
+  <img src="docs/mopukuxc.svg" alt="MopukuXC" width="84" height="84" />
   <h1>Mopuku<span>XC</span></h1>
-  <p><strong>Processador de imagens em lote para Ubuntu e Debian</strong> com interface escura compacta inspirada no NotepadLX, recorte/preenchimento inteligente, transparência e exportação direta para pasta local, ZIP, FTP/FTPS/SFTP e Google Drive.</p>
+  <p><strong>Batch image processor for Ubuntu and Debian</strong> with a compact dark interface inspired by NotepadLX, smart framing/crop, transparency, and direct export to local folders, ZIP, FTP/FTPS/SFTP, and Google Drive.</p>
+  <p>
+    <strong>English</strong> · <a href="docs/pt/README.md">Português (PT-BR)</a>
+    <br />
+    <a href="docs/en/USERSMANUAL.md">User Manual (EN)</a> · <a href="docs/pt/MANUAL_DO_USUARIO.md">Manual do Usuário (PT-BR)</a>
+  </p>
 </div>
 
 ---
 
-## Recursos
+## Features
 
-- **Fila em lote com arrastar e soltar** — prévia ao vivo em Canvas com comparador **Antes / Depois** e estimativa de tamanho.
-- **Proporções e dimensões exatas**:
+- **Drag-and-drop batch queue** — live Canvas preview with **Before / After** comparison slider and estimated output size.
+- **Aspect ratios and exact dimensions**:
   - `Original`, `1:1`
-  - **Paisagem**: `16:9`, `4:3`, `5:4`, `1.9:1`
-  - **Retrato**: `9:16`, `3:4`, `4:5`
-  - **Custom**: proporção personalizada (`:`) **ou** tamanho exato em **Pixels (`px`)** (`×`), com botão para inverter orientação (`Paisagem ↔ Retrato`).
-- **Enquadramento e fundo**:
-  - Corte automático com ponto focal (grade 3×3)
-  - Borda adaptativa (espelhamento suave)
-  - Desfoque ambiente ajustável
-  - Gradiente IA (análise opcional de foco e paleta via `gemini-helium`)
-  - Cor sólida
-- **Formatos suportados** (importação e exportação): `WebP`, `JPEG`, `PNG`, `GIF`, `AVIF`, `HEIC`, `JXL` e `SVG`.
-  - **Transparência e Chroma Key** para `PNG`, `GIF` e `SVG` (remoção de cor de fundo com tolerância ajustável).
-  - *Nota sobre SVG:* o arquivo `.svg` gerado embute a imagem PNG processada com transparência e `viewBox` exato (sem vetorização de traços).
-  - *Nota sobre JXL:* requer `libjxl-tools` no sistema (suportado via script na aba **Linux CLI**).
-- **Destinos de exportação**:
-  - Pasta local direta (via File System Access API em Chromium/Chrome) ou pacote **ZIP**
-  - Servidor remoto **SFTP / FTP / FTPS** (validação contra endereços privados/locais)
-  - **Google Drive** (selecionar ou criar pastas e enviar direto para a nuvem)
-- **Histórico local (IndexedDB)** — miniaturas, dimensões, filtros por formato/destino e economia total salva no navegador.
-- **Script Linux CLI** — gera automaticamente um script Bash (`imagemagick`) e um atalho `.desktop` prontos para Ubuntu/Debian com suas configurações atuais.
-- **Multi-idioma (7 idiomas)** — seletor no canto superior direito: **Português (PT)**, **English (EN)**, **Deutsch (DE)**, **Español (ES)**, **Français (FR)**, **Italiano (IT)** e **Русский (RU)**.
+  - **Landscape**: `16:9`, `4:3`, `5:4`, `1.9:1`
+  - **Portrait**: `9:16`, `3:4`, `4:5`
+  - **Custom**: custom aspect ratio (`:`) **or** exact size in **Pixels (`px`)** (`×`, integers `1–8192`), with a quick **Landscape ↔ Portrait** swap button.
+- **Framing and background modes**:
+  - Automatic crop with focal point (3×3 grid)
+  - Adaptive mirrored border
+  - Adjustable ambient blur
+  - AI gradient (optional focal-point & palette analysis powered by `gemini-helium`)
+  - Solid color
+- **Supported formats** (import and export): `WebP`, `JPEG`, `PNG`, `GIF`, `AVIF`, `HEIC`, `JXL`, and `SVG`.
+  - **Transparency & Chroma Key** for `PNG`, `GIF`, and `SVG` (background color removal with adjustable tolerance).
+  - *Note on SVG:* exported `.svg` files embed the processed lossless RGBA PNG inside an exact `<svg viewBox="0 0 W H">` wrapper (no vector path tracing).
+  - *Note on JXL:* requires `libjxl-tools` on the system (supported locally via the generated script in the **Linux CLI** tab).
+- **Export destinations**:
+  - Direct local folder (File System Access API on Chrome/Chromium) or **ZIP** archive
+  - Remote **SFTP / FTP / FTPS** server (blocks private/loopback/local addresses)
+  - **Google Drive** (pick or create folders and upload directly)
+- **Local history (IndexedDB)** — thumbnails, dimensions, format/destination filters, and total space saved in the browser.
+- **Linux CLI script generator** — generates a ready-to-run Bash (`imagemagick`) script and `.desktop` launcher for Ubuntu/Debian using your current settings.
+- **Multi-language UI (7 languages)** — globe selector in the top-right corner: **Português (PT)**, **English (EN)**, **Deutsch (DE)**, **Español (ES)**, **Français (FR)**, **Italiano (IT)**, and **Русский (RU)**.
 
 ---
 
-## Instalação no Ubuntu / Debian (`.deb`)
+## Documentation
 
-1. Baixe o arquivo `mopukuxc_<versao>_amd64.deb` na aba **Releases** do repositório.
-2. Instale com:
+| Language | README | User Manual |
+| --- | --- | --- |
+| English | [README.md](README.md) | [docs/en/USERSMANUAL.md](docs/en/USERSMANUAL.md) |
+| Português (BR) | [docs/pt/README.md](docs/pt/README.md) | [docs/pt/MANUAL_DO_USUARIO.md](docs/pt/MANUAL_DO_USUARIO.md) |
+
+Brand assets and logos are stored in [`docs/`](docs/) (starting with `docs/mopukuxc.svg`).
+
+---
+
+## Installation on Ubuntu / Debian (`.deb`)
+
+1. Download `mopukuxc_<version>_amd64.deb` from the repository **Releases** page.
+2. Install it with:
 
 ```bash
 sudo apt update
 sudo apt install ./mopukuxc_*_amd64.deb
 ```
 
-3. Abra **MopukuXC** pelo menu de aplicativos ou pelo terminal:
+3. Launch **MopukuXC** from your applications menu or from a terminal:
 
 ```bash
 mopukuxc
 ```
 
-### Dependências recomendadas
+### Recommended dependencies
 
 ```bash
 sudo apt install -y imagemagick curl nodejs libheif-examples libjxl-tools chromium
 ```
 
-> O launcher `/usr/bin/mopukuxc` detecta o `node` no `PATH`, `/usr/local/bin/node` ou `nvm` e abre a janela com um perfil isolado (`~/.config/mopukuxc/browser-profile`), mantendo o servidor local ativo enquanto a janela estiver aberta. Logs de inicialização ficam em `/tmp/mopukuxc.log`.
+> The `/usr/bin/mopukuxc` launcher locates `node` in `PATH`, `/usr/local/bin/node`, or `nvm` and opens an isolated browser profile (`~/.config/mopukuxc/browser-profile`), keeping the local server running while the window is open. Startup logs are written to `/tmp/mopukuxc.log`.
 
-### Gerar uma nova Release `.deb` pelo GitHub Actions
+### Building a new `.deb` Release via GitHub Actions
 
-1. Acesse a aba **Actions** no repositório e selecione **Build Ubuntu/Debian .deb**.
-2. Clique em **Run workflow**.
-3. Informe a versão (ex.: `1.0.1`) e mantenha `publish_release` marcado.
-4. Ao finalizar, o pacote `.deb` estará anexado na nova **Release** (`v1.0.1`) e também como *Artifact*.
+1. Open the **Actions** tab and select **Build Ubuntu/Debian .deb**.
+2. Click **Run workflow**.
+3. Enter a version (e.g., `1.0.1`) and keep `publish_release` checked.
+4. When finished, the `.deb` package will be attached to the new **Release** (`v1.0.1`) and uploaded as an *Artifact*.
 
-Para atualizar uma instalação existente:
+To upgrade an existing installation:
 
 ```bash
 sudo apt install --reinstall ./mopukuxc_1.0.1_amd64.deb
@@ -73,69 +89,76 @@ sudo apt install --reinstall ./mopukuxc_1.0.1_amd64.deb
 
 ---
 
-## Configuração opcional de IA (local / `.deb`)
+## Optional AI Configuration (local / `.deb`)
 
-Os recursos principais funcionam sem nenhuma chave de API. Se quiser ativar a análise opcional de ponto focal e paleta de gradiente por IA, crie `~/.config/mopukuxc/.env`:
+All core features work with zero API keys. To enable optional AI focal-point and gradient-palette analysis, create `~/.config/mopukuxc/.env`:
 
 ```env
-GEMINI_API_KEY="sua_chave_aqui"
+GEMINI_API_KEY="your_key_here"
 ```
 
 ---
 
-## Desenvolvimento local
+## Local Development
 
 ```bash
-# 1. Instalar dependências
+# 1. Install dependencies
 npm install
 
-# 2. (Opcional) Copiar variáveis de ambiente
+# 2. (Optional) Copy environment variables template
 cp .env.example .env
 
-# 3. Rodar em modo desenvolvimento (Express + Vite em http://localhost:3000)
+# 3. Start development server (Express + Vite at http://localhost:3000)
 npm run dev
 ```
 
-### Scripts disponíveis
+### Available scripts
 
-| Comando | Descrição |
+| Command | Description |
 | --- | --- |
-| `npm run dev` | Inicia o servidor Express com Vite em modo desenvolvimento |
-| `npm run build` | Compila o frontend com Vite para `dist/` |
-| `npm run lint` | Executa checagem TypeScript (`tsc --noEmit`) |
+| `npm run dev` | Starts Express with Vite middleware in development mode |
+| `npm run build` | Builds the frontend bundle with Vite into `dist/` |
+| `npm run lint` | Runs TypeScript type checking (`tsc --noEmit`) |
 
 ---
 
-## Estrutura do projeto
+## Project Structure
 
 ```text
-├── .github/workflows/build-deb.yml   # Pipeline de build e Release do pacote .deb
-├── packaging/mopukuxc.svg            # Ícone vetorial do aplicativo
-├── server.ts                         # Backend Express (ImageMagick, FTP/SFTP, análise IA)
+├── .github/workflows/build-deb.yml   # GitHub Actions .deb build & Release pipeline
+├── docs/
+│   ├── mopukuxc.svg                  # Shared app logo / icon for docs
+│   ├── en/
+│   │   └── USERSMANUAL.md            # Full user manual (English)
+│   └── pt/
+│       ├── README.md                 # README (Portuguese)
+│       └── MANUAL_DO_USUARIO.md      # Full user manual (Portuguese)
+├── packaging/mopukuxc.svg            # Icon packaged into the .deb (.desktop/hicolor)
+├── server.ts                         # Express backend (ImageMagick, FTP/SFTP, AI analysis)
 ├── src/
-│   ├── App.tsx                       # Shell principal, barra de menus, atalhos e status bar
-│   ├── types.ts                      # Tipos compartilhados
+│   ├── App.tsx                       # Main shell, menu bar, toolbar, filmstrip & status bar
+│   ├── types.ts                      # Shared TypeScript types
 │   ├── components/
-│   │   ├── InspectorSidebar.tsx      # Painel lateral de ajustes de lote
-│   │   ├── RemoteDrawer.tsx          # Painel rápido de pasta local, FTP/SFTP e Drive
-│   │   ├── PreviewCanvas.tsx         # Prévia ao vivo e comparador antes/depois
-│   │   ├── HistoryView.tsx           # Histórico local com filtros
-│   │   ├── DestinationsView.tsx      # Configuração completa de destinos
-│   │   ├── LinuxCliView.tsx          # Gerador de script Bash e .desktop
-│   │   └── MopukuLogo.tsx            # Logotipo SVG inline
+│   │   ├── InspectorSidebar.tsx      # Batch processing controls panel
+│   │   ├── RemoteDrawer.tsx          # Quick drawer for local folder, FTP/SFTP & Drive
+│   │   ├── PreviewCanvas.tsx         # Live preview and before/after comparator
+│   │   ├── HistoryView.tsx           # Local IndexedDB history with filters
+│   │   ├── DestinationsView.tsx      # Full export destinations setup
+│   │   ├── LinuxCliView.tsx          # Bash & .desktop script generator
+│   │   └── MopukuLogo.tsx            # Inline SVG logo component
 │   └── lib/
-│       ├── i18n.ts                   # Dicionários para PT, EN, DE, ES, FR, IT e RU
-│       ├── imageProcessor.ts         # Motor de canvas, chroma key, SVG e conversões
-│       ├── historyDb.ts              # Persistência local via IndexedDB
-│       ├── firebaseAuth.ts           # Integração Google Drive OAuth
-│       └── linuxScript.ts            # Gerador de script Ubuntu/Debian
+│       ├── i18n.ts                   # Dictionaries for PT, EN, DE, ES, FR, IT & RU
+│       ├── imageProcessor.ts         # Canvas engine, chroma key, SVG wrapper & conversions
+│       ├── historyDb.ts              # Local persistence via IndexedDB
+│       ├── firebaseAuth.ts           # Google Drive OAuth integration
+│       └── linuxScript.ts            # Ubuntu/Debian CLI script generator
 ```
 
 ---
 
-## Segurança e privacidade
+## Security & Privacy
 
-- Senhas **FTP / FTPS / SFTP** ficam apenas em memória na sessão atual e nunca são salvas no navegador ou em disco.
-- O backend bloqueia conexões remotas para IPs privados, loopback e endereços locais (proteção SSRF).
-- Tokens OAuth do Google Drive permanecem apenas em memória.
-- Histórico e configurações ficam armazenados localmente no navegador (`IndexedDB` e `localStorage`).
+- **FTP / FTPS / SFTP** passwords stay in memory for the current session only and are never written to browser storage or disk.
+- The backend blocks remote connections targeting private, loopback, or local IP ranges (SSRF protection).
+- Google Drive OAuth tokens remain strictly in memory (never stored in `localStorage` or `sessionStorage`).
+- History and preferences stay local in your browser (`IndexedDB` and `localStorage`).
