@@ -19,9 +19,9 @@
   </p>
 </div>
 
----
+<p><br></p>
 
-## Features
+<h1>Features</h1>
 
 - **Drag-and-drop batch queue** — live Canvas preview with **Before / After** comparison slider and estimated output size.
 - **Aspect ratios and exact dimensions**:
@@ -47,9 +47,9 @@
 - **Linux CLI script generator** — generates a ready-to-run Bash (`imagemagick`) script and `.desktop` launcher for Ubuntu/Debian using your current settings.
 - **Multi-language UI (7 languages)** — globe selector in the top-right corner: **Português (PT)**, **English (EN)**, **Deutsch (DE)**, **Español (ES)**, **Français (FR)**, **Italiano (IT)**, and **Русский (RU)**.
 
----
+<p><br></p>
 
-## Documentation
+<h1>Documentation</h1>
 
 | Language | README | User Manual |
 | --- | --- | --- |
@@ -58,9 +58,9 @@
 
 Brand assets and logos are stored in [`docs/`](docs/) (starting with `docs/mopukuxc.svg`).
 
----
+<p><br></p>
 
-## Installation on Ubuntu / Debian (`.deb`)
+<h1>Installation on Ubuntu / Debian (`.deb`)</h1>
 
 1. Download `mopukuxc_<version>_amd64.deb` from the repository **Releases** page.
 2. Install it with:
@@ -76,7 +76,7 @@ sudo apt install ./mopukuxc_*_amd64.deb
 mopukuxc
 ```
 
-### Recommended dependencies
+<h2>Recommended dependencies</h2>
 
 ```bash
 sudo apt install -y imagemagick curl nodejs libheif-examples libjxl-tools chromium
@@ -84,7 +84,7 @@ sudo apt install -y imagemagick curl nodejs libheif-examples libjxl-tools chromi
 
 > The `/usr/bin/mopukuxc` launcher locates `node` in `PATH`, `/usr/local/bin/node`, or `nvm` and opens an isolated browser profile (`~/.config/mopukuxc/browser-profile`), keeping the local server running while the window is open. Startup logs are written to `/tmp/mopukuxc.log`.
 
-### Building a new `.deb` Release via GitHub Actions
+<h2>Building a new `.deb` Release via GitHub Actions</h2>
 
 1. Open the **Actions** tab and select **Build Ubuntu/Debian .deb**.
 2. Click **Run workflow**.
@@ -97,9 +97,9 @@ To upgrade an existing installation:
 sudo apt install --reinstall ./mopukuxc_1.0.1_amd64.deb
 ```
 
----
+<p><br></p>
 
-## Optional AI Configuration (local / `.deb`)
+<h1>Optional AI Configuration (local / `.deb`)</h1>
 
 All core features work with zero API keys. To enable optional AI focal-point and gradient-palette analysis, create `~/.config/mopukuxc/.env`:
 
@@ -107,9 +107,9 @@ All core features work with zero API keys. To enable optional AI focal-point and
 GEMINI_API_KEY="your_key_here"
 ```
 
----
+<p><br></p>
 
-## Local Development
+<h1>Local Development</h1>
 
 ```bash
 # 1. Install dependencies
@@ -122,7 +122,7 @@ cp .env.example .env
 npm run dev
 ```
 
-### Available scripts
+<h2>Available scripts</h2>
 
 | Command | Description |
 | --- | --- |
@@ -130,9 +130,9 @@ npm run dev
 | `npm run build` | Builds the frontend bundle with Vite into `dist/` |
 | `npm run lint` | Runs TypeScript type checking (`tsc --noEmit`) |
 
----
+<p><br></p>
 
-## Project Structure
+<h1>Project Structure</h1>
 
 ```text
 ├── .github/workflows/build-deb.yml   # GitHub Actions .deb build & Release pipeline
@@ -164,9 +164,9 @@ npm run dev
 │       └── linuxScript.ts            # Ubuntu/Debian CLI script generator
 ```
 
----
+<p><br></p>
 
-## Security & Privacy
+<h1> Security & Privacy</h1>
 
 - **FTP / FTPS / SFTP** passwords stay in memory for the current session only and are never written to browser storage or disk.
 - The backend blocks remote connections targeting private, loopback, or local IP ranges (SSRF protection).
