@@ -1,13 +1,32 @@
+ 
+
+</div>
+
+
 <div align="center">
-  <img src="../mopukuxc.svg" alt="MopukuXC" width="84" height="84" />
-  <h1>Mopuku<span>XC</span></h1>
-  <p><strong>Processador de imagens em lote para Ubuntu e Debian</strong> com interface escura compacta inspirada no NotepadLX, recorte/preenchimento inteligente, transparência e exportação direta para pasta local, ZIP, FTP/FTPS/SFTP e Google Drive.</p>
+  <img src="docs/logo-horizontal.svg" alt="MopukuXC" width="650" height="*" />
+
+<p align="center">
+  <img src="https://img.shields.io/badge/version-v1.0.1-f59e0b?style=flat-square" alt="Version v1.0.1">
+  <img src="https://img.shields.io/badge/Platform-Linux-FCC624?style=flat-square&logo=linux&logoColor=black" alt="Linux">
+  <img src="https://img.shields.io/badge/i18n-EN%20%7C%20PT--BR-3b82f6?style=flat-square" alt="i18n">
+  <img src="https://img.shields.io/badge/License-Apache_2.0-D22128?style=flat-square" alt="License Apache 2.0">
+</p>
+
+
+  
+  <p><strong>Processador de imagens em lote para Ubuntu e Debian</strong> com interface escura compacta inspirada no NotepadLX, recorte/preenchimento inteligente, transparência e exportação direta para pasta local, ZIP, FTP/FTPS/SFTP e Google Drive</p>
   <p>
-    <a href="../../README.md">English</a> · <strong>Português (PT-BR)</strong>
-    <br />
-    <a href="../en/USERSMANUAL.md">User Manual (EN)</a> · <a href="MANUAL_DO_USUARIO.md">Manual do Usuário (PT-BR)</a>
+    <sub>
+      <a href="../../README.md">[English]</a> · <strong>[Português (PT-BR)] </strong> · <a href="../en/USERSMANUAL.md">[User Manual (EN)]</a> · <a href="MANUAL_DO_USUARIO.md">[Manual do Usuário (PT-BR)]</a>
+    </sub>  
   </p>
 </div>
+
+
+
+
+
 
 ---
 
