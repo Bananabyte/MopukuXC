@@ -1,6 +1,5 @@
 <div align="center">
   <img src="docs/logo-horizontal.svg" alt="MopukuXC" width="650" height="*" />
-  <h1>Mopuku<span>XC</span></h1>
   <p><strong>Batch image processor for Ubuntu and Debian</strong> with a compact dark interface inspired by NotepadLX, smart framing/crop, transparency, and direct export to local folders, ZIP, FTP/FTPS/SFTP, and Google Drive.</p>
   <p>
     <sub>
