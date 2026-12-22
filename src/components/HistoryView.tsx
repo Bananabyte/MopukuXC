@@ -9,32 +9,47 @@ import {
 import type { DestinationType, HistoryRecord, OutputFormat } from '../types';
 import { formatBytes, getFormatShortLabel } from '../lib/imageProcessor';
 
+import type { LangCode, Translation } from '../lib/i18n';
+
 interface HistoryViewProps {
+  lang: LangCode;
+  t: Translation;
   records: HistoryRecord[];
   onDeleteRecord: (id: string) => void;
   onClearAll: () => void;
 }
 
-const FIT_LABELS: Record<HistoryRecord['fitMode'], string> = {
-  crop: 'Corte automático',
-  mirror: 'Borda adaptativa',
-  blur: 'Desfoque ambiente',
-  'ai-gradient': 'Gradiente IA',
-  solid: 'Cor sólida',
-};
-
-const DEST_LABELS: Record<DestinationType, string> = {
-  'local-folder': 'Pasta local',
-  zip: 'Arquivo ZIP',
-  remote: 'FTP / SFTP',
-  drive: 'Google Drive',
+const DATE_LOCALES: Record<LangCode, string> = {
+  pt: 'pt-BR',
+  en: 'en-US',
+  de: 'de-DE',
+  es: 'es-ES',
+  fr: 'fr-FR',
+  it: 'it-IT',
+  ru: 'ru-RU',
 };
 
 export const HistoryView: React.FC<HistoryViewProps> = ({
+  lang,
+  t,
   records,
   onDeleteRecord,
   onClearAll,
 }) => {
+  const fitLabels: Record<HistoryRecord['fitMode'], string> = {
+    crop: t.fitCrop,
+    mirror: t.fitMirror,
+    blur: t.fitBlur,
+    'ai-gradient': t.fitAiGradient,
+    solid: t.fitSolid,
+  };
+
+  const destLabels: Record<DestinationType, string> = {
+    'local-folder': t.folderShort,
+    zip: 'ZIP',
+    remote: 'FTP / SFTP',
+    drive: 'Google Drive',
+  };
   const [search, setSearch] = useState('');
   const [formatFilter, setFormatFilter] = useState<'all' | OutputFormat>('all');
   const [destFilter, setDestFilter] = useState<'all' | DestinationType>('all');
@@ -70,11 +85,11 @@ export const HistoryView: React.FC<HistoryViewProps> = ({
         <div className="flex flex-wrap items-end justify-between gap-4 pb-6 border-b border-white/[0.08]">
           <div>
             <h1 className="text-2xl font-semibold text-white tracking-tight">
-              Histórico de processamento
+              {t.historyTitle}
             </h1>
             <p className="text-sm text-slate-400 mt-1 tabular-nums">
-              {records.length} {records.length === 1 ? 'registro salvo' : 'registros salvos'}
-              {totalSavedBytes > 0 ? ` · ${formatBytes(totalSavedBytes)} economizados no total` : ''}
+              {records.length} {records.length === 1 ? t.recordSingular : t.recordPlural}
+              {totalSavedBytes > 0 ? ` · ${formatBytes(totalSavedBytes)} ${t.savedTotalSuffix}` : ''}
             </p>
           </div>
 
@@ -85,7 +100,7 @@ export const HistoryView: React.FC<HistoryViewProps> = ({
               className="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg text-xs font-medium text-slate-300 hover:text-white bg-[#1b1e24] hover:bg-[#2a2f3a] border border-white/[0.1] transition-colors whitespace-nowrap"
             >
               <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>Limpar histórico</span>
+              <span>{t.historyClear}</span>
             </button>
           )}
         </div>
@@ -102,7 +117,7 @@ export const HistoryView: React.FC<HistoryViewProps> = ({
                 type="text"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
-                placeholder="Buscar por nome do arquivo…"
+                placeholder={t.historySearchPlaceholder}
                 className="w-full pl-9 pr-3 py-2 rounded-lg bg-[#1b1e24] border border-white/[0.1] text-sm text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-[#00b8d4]"
               />
             </div>
@@ -130,7 +145,7 @@ export const HistoryView: React.FC<HistoryViewProps> = ({
                       : 'text-slate-400 hover:text-slate-200'
                   }`}
                 >
-                  {fmt === 'all' ? 'Todos' : getFormatShortLabel(fmt)}
+                  {fmt === 'all' ? t.historyAllFormats : getFormatShortLabel(fmt)}
                 </button>
               ))}
             </div>
@@ -138,12 +153,12 @@ export const HistoryView: React.FC<HistoryViewProps> = ({
             <select
               value={destFilter}
               onChange={(e) => setDestFilter(e.target.value as 'all' | DestinationType)}
-              aria-label="Filtrar por destino"
+              aria-label={t.historyAllDestinations}
               className="px-3 py-2 rounded-lg bg-[#1b1e24] border border-white/[0.1] text-xs font-medium text-slate-200 focus:outline-none focus:border-[#00b8d4]"
             >
-              <option value="all">Todos os destinos</option>
-              <option value="local-folder">Pasta local</option>
-              <option value="zip">Arquivo ZIP</option>
+              <option value="all">{t.historyAllDestinations}</option>
+              <option value="local-folder">{t.folderShort}</option>
+              <option value="zip">ZIP</option>
               <option value="remote">FTP / SFTP</option>
               <option value="drive">Google Drive</option>
             </select>
@@ -157,16 +172,15 @@ export const HistoryView: React.FC<HistoryViewProps> = ({
               <History className="w-5 h-5 text-slate-400" aria-hidden="true" />
             </div>
             <h2 className="text-base font-semibold text-white mb-1">
-              Nenhuma imagem processada ainda
+              {t.historyEmptyTitle}
             </h2>
             <p className="text-sm text-slate-400 max-w-md mx-auto">
-              As miniaturas e os detalhes de cada exportação aparecem automaticamente aqui e ficam
-              salvos neste navegador.
+              {t.historyEmptyDesc}
             </p>
           </div>
         ) : filtered.length === 0 ? (
           <div className="py-16 text-center text-sm text-slate-400">
-            Nenhum registro corresponde aos filtros selecionados.
+            {t.historyNoMatches}
           </div>
         ) : (
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
@@ -214,8 +228,8 @@ export const HistoryView: React.FC<HistoryViewProps> = ({
                   </div>
 
                   <div className="text-xs text-slate-400">
-                    {item.aspectRatio === 'original' ? 'Original' : item.aspectRatio} ·{' '}
-                    {FIT_LABELS[item.fitMode]} · {DEST_LABELS[item.destination]}
+                    {item.aspectRatio === 'original' ? t.original : item.aspectRatio} ·{' '}
+                    {fitLabels[item.fitMode]} · {destLabels[item.destination]}
                   </div>
 
                   <div className="mt-auto pt-2 border-t border-white/[0.06] flex items-center justify-between gap-2 text-[11px] text-slate-400">
@@ -223,17 +237,17 @@ export const HistoryView: React.FC<HistoryViewProps> = ({
                       {item.status === 'saved' ? (
                         <>
                           <CheckCircle2 className="w-3.5 h-3.5 text-[#2ec27e]" aria-hidden="true" />
-                          <span className="text-[#57d99b]">Salva</span>
+                          <span className="text-[#57d99b]">{t.saved}</span>
                         </>
                       ) : (
                         <>
                           <AlertCircle className="w-3.5 h-3.5 text-[#f66151]" aria-hidden="true" />
-                          <span className="text-[#f66151]">{item.errorMessage || 'Erro'}</span>
+                          <span className="text-[#f66151]">{item.errorMessage || t.error}</span>
                         </>
                       )}
                     </span>
                     <span className="font-mono tabular-nums">
-                      {new Date(item.timestamp).toLocaleString('pt-BR', {
+                      {new Date(item.timestamp).toLocaleString(DATE_LOCALES[lang], {
                         day: '2-digit',
                         month: '2-digit',
                         hour: '2-digit',
@@ -258,11 +272,10 @@ export const HistoryView: React.FC<HistoryViewProps> = ({
         >
           <div className="w-full max-w-md rounded-xl bg-[#1b1e24] border border-white/[0.12] p-6 shadow-2xl">
             <h2 id="clear-history-title" className="text-base font-semibold text-white mb-2">
-              Limpar todo o histórico local?
+              {t.historyClearConfirmTitle}
             </h2>
             <p className="text-sm text-slate-400 leading-relaxed mb-6">
-              Esta ação remove {records.length} registro(s) e miniaturas salvas neste navegador. Os
-              arquivos já exportados na sua pasta, servidor ou Google Drive não serão afetados.
+              {t.historyClearConfirmDesc}
             </p>
             <div className="flex items-center justify-end gap-2.5">
               <button
@@ -270,7 +283,7 @@ export const HistoryView: React.FC<HistoryViewProps> = ({
                 onClick={() => setConfirmClearOpen(false)}
                 className="px-4 py-2 rounded-lg text-xs font-medium text-slate-300 bg-[#232730] hover:bg-[#2c313d] transition-colors"
               >
-                Cancelar
+                {t.cancel}
               </button>
               <button
                 type="button"
@@ -280,7 +293,7 @@ export const HistoryView: React.FC<HistoryViewProps> = ({
                 }}
                 className="px-4 py-2 rounded-lg text-xs font-semibold text-white bg-[#c01c28] hover:bg-[#e01b24] transition-colors"
               >
-                Confirmar limpeza
+                {t.confirmClear}
               </button>
             </div>
           </div>

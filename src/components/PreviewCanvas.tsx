@@ -11,7 +11,10 @@ import {
 } from '../lib/imageProcessor';
 import { MopukuFullLogo } from './MopukuLogo';
 
+import type { Translation } from '../lib/i18n';
+
 interface PreviewCanvasProps {
+  t: Translation;
   image: QueuedImage | null;
   settings: ProcessingSettings;
   isDraggingOver: boolean;
@@ -25,6 +28,7 @@ interface PreviewCanvasProps {
 }
 
 export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
+  t,
   image,
   settings,
   isDraggingOver,
@@ -105,8 +109,7 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
         >
           <MopukuFullLogo className="w-56 h-auto mx-auto mb-4" />
           <p className="text-[13px] text-slate-400 leading-relaxed max-w-sm mx-auto mb-5">
-            Arraste imagens aqui para cortar, preencher bordas e exportar em lote para pasta local,
-            FTP/SFTP ou Google Drive.
+            {t.emptyHeadline}
           </p>
           <button
             type="button"
@@ -114,7 +117,7 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
             className="inline-flex items-center gap-2 px-4 py-2 rounded text-[12.5px] font-semibold bg-[#00b8d4] hover:bg-[#22cbe6] text-[#0b121a] transition-colors whitespace-nowrap"
           >
             <Upload className="w-4 h-4" aria-hidden="true" />
-            <span>Abrir imagens</span>
+            <span>{t.emptyAction}</span>
           </button>
         </div>
       </div>
@@ -157,7 +160,7 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
                 max={100}
                 value={splitPos}
                 onChange={(e) => setSplitPos(Number(e.target.value))}
-                aria-label="Comparar antes e depois"
+                aria-label={t.compareBeforeAfter}
                 className="absolute inset-0 w-full h-full opacity-0 cursor-ew-resize"
               />
             </>
@@ -171,7 +174,7 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
           <span className="truncate">{image.aiSuggestion.note}</span>
           <span aria-hidden="true" className="text-slate-500">·</span>
           <span className="font-mono text-[11px] text-slate-400 shrink-0 tabular-nums">
-            Foco {Math.round(image.aiSuggestion.anchorX * 100)}%,{' '}
+            {t.focalPoint} {Math.round(image.aiSuggestion.anchorX * 100)}%,{' '}
             {Math.round(image.aiSuggestion.anchorY * 100)}%
           </span>
           <span

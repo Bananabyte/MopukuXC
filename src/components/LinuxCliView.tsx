@@ -3,12 +3,15 @@ import { Copy, Check, Download, Terminal } from 'lucide-react';
 import type { ProcessingSettings, RemoteProfile } from '../types';
 import { generateDesktopEntry, generateLinuxBatchScript } from '../lib/linuxScript';
 
+import type { Translation } from '../lib/i18n';
+
 interface LinuxCliViewProps {
+  t: Translation;
   settings: ProcessingSettings;
   remoteProfile: RemoteProfile;
 }
 
-export const LinuxCliView: React.FC<LinuxCliViewProps> = ({ settings, remoteProfile }) => {
+export const LinuxCliView: React.FC<LinuxCliViewProps> = ({ t, settings, remoteProfile }) => {
   const [includeRemote, setIncludeRemote] = useState(Boolean(remoteProfile.host.trim()));
   const [copiedScript, setCopiedScript] = useState(false);
   const [copiedDesktop, setCopiedDesktop] = useState(false);
@@ -52,11 +55,10 @@ export const LinuxCliView: React.FC<LinuxCliViewProps> = ({ settings, remoteProf
       <div className="max-w-4xl mx-auto space-y-6">
         <div className="pb-5 border-b border-white/[0.08]">
           <h1 className="text-2xl font-semibold text-white tracking-tight">
-            Integração para Ubuntu e Debian
+            {t.linuxTitle}
           </h1>
           <p className="text-sm text-slate-400 mt-1">
-            Script Bash gerado com suas configurações atuais de corte, formato, qualidade e destino
-            para execução nativa no terminal ou via menu de aplicativos Linux.
+            {t.linuxSubtitle}
           </p>
         </div>
 
@@ -64,7 +66,7 @@ export const LinuxCliView: React.FC<LinuxCliViewProps> = ({ settings, remoteProf
         <section className="rounded-xl bg-[#1b1e24] border border-white/[0.08] p-5">
           <div className="flex items-center gap-2 mb-2">
             <Terminal className="w-4 h-4 text-[#62a0ea]" aria-hidden="true" />
-            <h2 className="text-sm font-semibold text-white">01. Instalar dependências</h2>
+            <h2 className="text-sm font-semibold text-white">{t.linuxStep1}</h2>
           </div>
           <pre className="p-3.5 rounded-lg bg-[#111318] border border-white/[0.06] text-xs font-mono text-slate-200 overflow-x-auto">
             sudo apt update && sudo apt install -y imagemagick libheif-examples libjxl-tools lftp
@@ -75,9 +77,9 @@ export const LinuxCliView: React.FC<LinuxCliViewProps> = ({ settings, remoteProf
         <section className="rounded-xl bg-[#1b1e24] border border-white/[0.08] p-5">
           <div className="flex flex-wrap items-center justify-between gap-3 mb-3">
             <div>
-              <h2 className="text-sm font-semibold text-white">02. Script framelx-batch.sh</h2>
+              <h2 className="text-sm font-semibold text-white">{t.linuxStep2}</h2>
               <p className="text-xs text-slate-400 mt-0.5">
-                Atualizado automaticamente quando você altera proporção, qualidade ou tamanho.
+                {t.linuxStep2Desc}
               </p>
             </div>
 
@@ -89,7 +91,7 @@ export const LinuxCliView: React.FC<LinuxCliViewProps> = ({ settings, remoteProf
                   onChange={(e) => setIncludeRemote(e.target.checked)}
                   className="w-3.5 h-3.5 accent-[#00b8d4]"
                 />
-                <span>Incluir envio remoto</span>
+                <span>{t.linuxIncludeRemote}</span>
               </label>
 
               <button
@@ -100,12 +102,12 @@ export const LinuxCliView: React.FC<LinuxCliViewProps> = ({ settings, remoteProf
                 {copiedScript ? (
                   <>
                     <Check className="w-3.5 h-3.5 text-[#2ec27e]" aria-hidden="true" />
-                    <span>Copiado</span>
+                    <span>{t.copied}</span>
                   </>
                 ) : (
                   <>
                     <Copy className="w-3.5 h-3.5" aria-hidden="true" />
-                    <span>Copiar</span>
+                    <span>{t.copy}</span>
                   </>
                 )}
               </button>
@@ -116,7 +118,7 @@ export const LinuxCliView: React.FC<LinuxCliViewProps> = ({ settings, remoteProf
                 className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-[#00b8d4] hover:bg-[#22cbe6] text-[#0b121a] whitespace-nowrap"
               >
                 <Download className="w-3.5 h-3.5" aria-hidden="true" />
-                <span>Baixar .sh</span>
+                <span>{t.downloadSh}</span>
               </button>
             </div>
           </div>
@@ -126,7 +128,7 @@ export const LinuxCliView: React.FC<LinuxCliViewProps> = ({ settings, remoteProf
           </pre>
 
           <p className="mt-3 text-xs text-slate-400">
-            Para executar:{' '}
+            {t.linuxRunHint}{' '}
             <code className="font-mono text-slate-200">
               chmod +x framelx-batch.sh && ./framelx-batch.sh ~/Imagens/entrada ~/Imagens/saida
             </code>
@@ -137,9 +139,9 @@ export const LinuxCliView: React.FC<LinuxCliViewProps> = ({ settings, remoteProf
         <section className="rounded-xl bg-[#1b1e24] border border-white/[0.08] p-5">
           <div className="flex flex-wrap items-center justify-between gap-3 mb-3">
             <div>
-              <h2 className="text-sm font-semibold text-white">03. Atalho de menu (.desktop)</h2>
+              <h2 className="text-sm font-semibold text-white">{t.linuxStep3}</h2>
               <p className="text-xs text-slate-400 mt-0.5">
-                Salve em <code className="font-mono">~/.local/share/applications/framelx.desktop</code>
+                <code className="font-mono">~/.local/share/applications/framelx.desktop</code>
               </p>
             </div>
             <div className="flex items-center gap-2">
@@ -151,12 +153,12 @@ export const LinuxCliView: React.FC<LinuxCliViewProps> = ({ settings, remoteProf
                 {copiedDesktop ? (
                   <>
                     <Check className="w-3.5 h-3.5 text-[#2ec27e]" aria-hidden="true" />
-                    <span>Copiado</span>
+                    <span>{t.copied}</span>
                   </>
                 ) : (
                   <>
                     <Copy className="w-3.5 h-3.5" aria-hidden="true" />
-                    <span>Copiar</span>
+                    <span>{t.copy}</span>
                   </>
                 )}
               </button>
@@ -166,7 +168,7 @@ export const LinuxCliView: React.FC<LinuxCliViewProps> = ({ settings, remoteProf
                 className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-[#232730] hover:bg-[#2c313d] text-slate-100 border border-white/[0.1] whitespace-nowrap"
               >
                 <Download className="w-3.5 h-3.5" aria-hidden="true" />
-                <span>Baixar .desktop</span>
+                <span>{t.downloadDesktop}</span>
               </button>
             </div>
           </div>

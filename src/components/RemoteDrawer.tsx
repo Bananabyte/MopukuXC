@@ -12,7 +12,10 @@ import {
 import type { User } from 'firebase/auth';
 import type { DestinationType, DriveFolder, RemoteProfile, RemoteProtocol } from '../types';
 
+import type { Translation } from '../lib/i18n';
+
 interface RemoteDrawerProps {
+  t: Translation;
   destination: DestinationType;
   onSelectDestination: (dest: DestinationType) => void;
   localFolderName: string | null;
@@ -32,6 +35,7 @@ interface RemoteDrawerProps {
 }
 
 export const RemoteDrawer: React.FC<RemoteDrawerProps> = ({
+  t,
   destination,
   onSelectDestination,
   localFolderName,
@@ -85,7 +89,7 @@ export const RemoteDrawer: React.FC<RemoteDrawerProps> = ({
         <button
           type="button"
           onClick={onCloseDrawer}
-          aria-label="Recolher painel"
+          aria-label={t.collapsePanel}
           className="text-slate-400 hover:text-white p-0.5 rounded transition-colors"
         >
           <X className="w-3.5 h-3.5" aria-hidden="true" />
@@ -106,7 +110,7 @@ export const RemoteDrawer: React.FC<RemoteDrawerProps> = ({
             }`}
           >
             <FolderOpen className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-            <span className="truncate">{localFolderName || 'Pasta'}</span>
+            <span className="truncate">{localFolderName || t.folderShort}</span>
           </button>
           <button
             type="button"
@@ -134,7 +138,7 @@ export const RemoteDrawer: React.FC<RemoteDrawerProps> = ({
                   port: protocol === 'sftp' ? '22' : '21',
                 });
               }}
-              aria-label="Protocolo"
+              aria-label={t.protocol}
               className="w-[82px] px-2 py-1.5 rounded bg-[#171a1e] border border-[#383e47] text-[12px] text-white focus:outline-none focus:border-[#00b8d4]"
             >
               <option value="sftp">SFTP</option>
@@ -147,7 +151,7 @@ export const RemoteDrawer: React.FC<RemoteDrawerProps> = ({
               max={65535}
               value={remoteProfile.port}
               onChange={(e) => onChangeRemoteProfile({ port: e.target.value })}
-              aria-label="Porta"
+              aria-label={t.portLabel}
               placeholder="22"
               className="w-[68px] px-2 py-1.5 rounded bg-[#171a1e] border border-[#383e47] text-[12px] font-mono tabular-nums text-white focus:outline-none focus:border-[#00b8d4]"
             />
@@ -157,7 +161,7 @@ export const RemoteDrawer: React.FC<RemoteDrawerProps> = ({
             type="text"
             value={remoteProfile.host}
             onChange={(e) => onChangeRemoteProfile({ host: e.target.value })}
-            placeholder="Host (ex.: servidor.exemplo.com)"
+            placeholder={t.hostPlaceholder}
             className="w-full px-2.5 py-1.5 rounded bg-[#171a1e] border border-[#383e47] text-[12px] font-mono text-white placeholder:text-slate-500 focus:outline-none focus:border-[#00b8d4]"
           />
 
@@ -165,7 +169,7 @@ export const RemoteDrawer: React.FC<RemoteDrawerProps> = ({
             type="text"
             value={remoteProfile.username}
             onChange={(e) => onChangeRemoteProfile({ username: e.target.value })}
-            placeholder="Usuário"
+            placeholder={t.userPlaceholder}
             autoComplete="username"
             className="w-full px-2.5 py-1.5 rounded bg-[#171a1e] border border-[#383e47] text-[12px] font-mono text-white placeholder:text-slate-500 focus:outline-none focus:border-[#00b8d4]"
           />
@@ -174,7 +178,7 @@ export const RemoteDrawer: React.FC<RemoteDrawerProps> = ({
             type="password"
             value={remotePassword}
             onChange={(e) => onChangeRemotePassword(e.target.value)}
-            placeholder="Senha (apenas na sessão)"
+            placeholder={t.passwordSessionPlaceholder}
             autoComplete="current-password"
             className="w-full px-2.5 py-1.5 rounded bg-[#171a1e] border border-[#383e47] text-[12px] text-white placeholder:text-slate-500 focus:outline-none focus:border-[#00b8d4]"
           />
@@ -188,7 +192,7 @@ export const RemoteDrawer: React.FC<RemoteDrawerProps> = ({
           />
 
           <p className="text-[10.5px] text-slate-400 leading-snug">
-            Senhas nunca são salvas no navegador ou em disco.
+            {t.passwordNotice}
           </p>
 
           <div className="flex items-center gap-1.5">
@@ -203,14 +207,14 @@ export const RemoteDrawer: React.FC<RemoteDrawerProps> = ({
               ) : (
                 <Plug className="w-3.5 h-3.5" aria-hidden="true" />
               )}
-              <span>Conectar</span>
+              <span>{t.connect}</span>
             </button>
             <button
               type="button"
               onClick={() => onSelectDestination('remote')}
               className="py-1.5 px-2.5 rounded text-[11.5px] font-medium bg-[#171a1e] hover:bg-[#2a2f38] text-slate-200 border border-[#383e47] transition-colors whitespace-nowrap"
             >
-              Usar
+              {t.useBtn}
             </button>
           </div>
 
@@ -242,7 +246,7 @@ export const RemoteDrawer: React.FC<RemoteDrawerProps> = ({
               onClick={onOpenFullDestinations}
               className="text-[10.5px] text-[#00b8d4] hover:text-[#4dd7ee]"
             >
-              Abrir
+              {t.openBtn}
             </button>
           </div>
 
@@ -252,7 +256,7 @@ export const RemoteDrawer: React.FC<RemoteDrawerProps> = ({
               onClick={onDriveSignIn}
               className="w-full py-1.5 px-2.5 rounded text-[11.5px] font-medium bg-[#171a1e] hover:bg-[#272c34] text-slate-200 border border-[#383e47] transition-colors"
             >
-              Conectar conta Google
+              {t.connectGoogleAccount}
             </button>
           ) : (
             <div className="space-y-1.5">
@@ -262,10 +266,10 @@ export const RemoteDrawer: React.FC<RemoteDrawerProps> = ({
                   onSelectDriveFolder(e.target.value || null);
                   onSelectDestination('drive');
                 }}
-                aria-label="Pasta no Google Drive"
+                aria-label={t.driveFolderLabel}
                 className="w-full px-2 py-1.5 rounded bg-[#171a1e] border border-[#383e47] text-[11.5px] text-white focus:outline-none focus:border-[#00b8d4]"
               >
-                <option value="">Raiz do Meu Drive</option>
+                <option value="">{t.driveRoot}</option>
                 {driveFolders.map((f) => (
                   <option key={f.id} value={f.id}>
                     {f.name}
@@ -281,7 +285,7 @@ export const RemoteDrawer: React.FC<RemoteDrawerProps> = ({
                     : 'bg-[#171a1e] border-[#383e47] text-slate-300 hover:text-white'
                 }`}
               >
-                {destination === 'drive' ? 'Drive ativo' : 'Usar Google Drive'}
+                {destination === 'drive' ? t.driveActive : t.useGoogleDrive}
               </button>
             </div>
           )}

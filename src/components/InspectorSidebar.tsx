@@ -14,7 +14,10 @@ import type {
   ResizePreset,
 } from '../types';
 
+import type { Translation } from '../lib/i18n';
+
 interface InspectorSidebarProps {
+  t: Translation;
   settings: ProcessingSettings;
   onChange: (patch: Partial<ProcessingSettings>) => void;
   destination: DestinationType;
@@ -54,13 +57,7 @@ const SWAP_RATIO_MAP: Partial<Record<AspectRatioOption, AspectRatioOption>> = {
   '4:5': '5:4',
 };
 
-const FIT_OPTIONS: { id: FitMode; label: string }[] = [
-  { id: 'crop', label: 'Corte automático' },
-  { id: 'mirror', label: 'Borda adaptativa' },
-  { id: 'blur', label: 'Desfoque ambiente' },
-  { id: 'ai-gradient', label: 'Gradiente IA' },
-  { id: 'solid', label: 'Cor sólida' },
-];
+const FIT_ORDER: FitMode[] = ['crop', 'mirror', 'blur', 'ai-gradient', 'solid'];
 
 const FORMAT_OPTIONS: { id: OutputFormat; label: string }[] = [
   { id: 'image/webp', label: 'WebP' },
@@ -96,6 +93,7 @@ const ANCHOR_POINTS = [
 const SOLID_SWATCHES = ['#171a1e', '#000000', '#1f2937', '#334155', '#cbd5e1', '#ffffff'];
 
 export const InspectorSidebar: React.FC<InspectorSidebarProps> = ({
+  t,
   settings,
   onChange,
   destination,
@@ -106,6 +104,28 @@ export const InspectorSidebar: React.FC<InspectorSidebarProps> = ({
   onAnalyzeAi,
   onCloseDrawer,
 }) => {
+  const baseAspectOptions: { id: AspectRatioOption; label: string }[] = [
+    { id: 'original', label: t.original },
+    { id: '1:1', label: '1:1' },
+    { id: 'custom', label: t.custom },
+  ];
+
+  const fitLabels: Record<FitMode, string> = {
+    crop: t.fitCrop,
+    mirror: t.fitMirror,
+    blur: t.fitBlur,
+    'ai-gradient': t.fitAiGradient,
+    solid: t.fitSolid,
+  };
+
+  const resizeOptions: { id: ResizePreset; label: string }[] = [
+    { id: 'original', label: t.origShort },
+    { id: '3840', label: '4K' },
+    { id: '1920', label: '1920' },
+    { id: '1280', label: '1280' },
+    { id: '1080', label: '1080' },
+    { id: 'custom', label: t.custom },
+  ];
   const handleSwapOrientation = () => {
     if (settings.aspectRatio === 'custom') {
       onChange({
@@ -136,12 +156,12 @@ export const InspectorSidebar: React.FC<InspectorSidebarProps> = ({
       {/* Drawer Header matching NotepadLX */}
       <div className="h-[34px] shrink-0 px-3 flex items-center justify-between border-b border-[#2d323a]">
         <span className="text-[11.5px] font-semibold text-slate-200 tracking-wide">
-          Ajustes de Lote
+          {t.batchSettings}
         </span>
         <button
           type="button"
           onClick={onCloseDrawer}
-          aria-label="Recolher painel"
+          aria-label={t.collapsePanel}
           className="text-slate-400 hover:text-white p-0.5 rounded transition-colors"
         >
           <X className="w-3.5 h-3.5" aria-hidden="true" />
@@ -152,23 +172,23 @@ export const InspectorSidebar: React.FC<InspectorSidebarProps> = ({
         {/* Aspect Ratio */}
         <section className="space-y-2">
           <div className="flex items-center justify-between">
-            <span className="text-[11px] font-medium text-slate-400">Proporção</span>
+            <span className="text-[11px] font-medium text-slate-400">{t.aspectRatio}</span>
             <button
               type="button"
               onClick={handleSwapOrientation}
               disabled={!canSwap}
-              title="Inverter orientação (Paisagem ↔ Retrato)"
-              aria-label="Inverter orientação"
+              title={`${t.swap} (${t.landscape} ↔ ${t.portrait})`}
+              aria-label={t.swap}
               className="inline-flex items-center gap-1 text-[10.5px] text-slate-400 hover:text-[#4dd7ee] disabled:opacity-35 disabled:cursor-not-allowed transition-colors"
             >
               <ArrowLeftRight className="w-3 h-3" aria-hidden="true" />
-              <span>Inverter</span>
+              <span>{t.swap}</span>
             </button>
           </div>
 
           {/* Base: Original / 1:1 / Custom */}
           <div className="grid grid-cols-3 gap-1 p-0.5 rounded bg-[#171a1e] border border-[#2d323a]">
-            {BASE_ASPECT_OPTIONS.map((opt) => {
+            {baseAspectOptions.map((opt) => {
               const active = settings.aspectRatio === opt.id;
               return (
                 <button
@@ -189,7 +209,7 @@ export const InspectorSidebar: React.FC<InspectorSidebarProps> = ({
 
           {/* Landscape presets */}
           <div>
-            <div className="text-[10.5px] text-slate-500 mb-1">Paisagem</div>
+            <div className="text-[10.5px] text-slate-500 mb-1">{t.landscape}</div>
             <div className="grid grid-cols-4 gap-1">
               {LANDSCAPE_ASPECT_OPTIONS.map((opt) => {
                 const active = settings.aspectRatio === opt.id;
@@ -213,7 +233,7 @@ export const InspectorSidebar: React.FC<InspectorSidebarProps> = ({
 
           {/* Portrait presets */}
           <div>
-            <div className="text-[10.5px] text-slate-500 mb-1">Retrato</div>
+            <div className="text-[10.5px] text-slate-500 mb-1">{t.portrait}</div>
             <div className="grid grid-cols-3 gap-1">
               {PORTRAIT_ASPECT_OPTIONS.map((opt) => {
                 const active = settings.aspectRatio === opt.id;
@@ -240,7 +260,7 @@ export const InspectorSidebar: React.FC<InspectorSidebarProps> = ({
             <div className="pt-1 flex items-center gap-1.5">
               <div className="flex-1">
                 <label htmlFor="custom-aspect-w" className="block text-[10px] text-slate-500 mb-0.5">
-                  Largura
+                  {t.width}
                 </label>
                 <input
                   id="custom-aspect-w"
@@ -258,7 +278,7 @@ export const InspectorSidebar: React.FC<InspectorSidebarProps> = ({
               <span className="text-slate-500 font-mono text-xs pt-3.5">:</span>
               <div className="flex-1">
                 <label htmlFor="custom-aspect-h" className="block text-[10px] text-slate-500 mb-0.5">
-                  Altura
+                  {t.height}
                 </label>
                 <input
                   id="custom-aspect-h"
@@ -280,23 +300,23 @@ export const InspectorSidebar: React.FC<InspectorSidebarProps> = ({
         {/* Fit & Fill */}
         <section className="pt-3 border-t border-[#2d323a]">
           <div className="text-[11px] font-medium text-slate-400 mb-1.5">
-            Enquadramento e fundo
+            {t.fitAndBg}
           </div>
           <div className="space-y-1">
-            {FIT_OPTIONS.map((opt) => {
-              const active = settings.fitMode === opt.id;
+            {FIT_ORDER.map((id) => {
+              const active = settings.fitMode === id;
               return (
                 <button
-                  key={opt.id}
+                  key={id}
                   type="button"
-                  onClick={() => onChange({ fitMode: opt.id })}
+                  onClick={() => onChange({ fitMode: id })}
                   className={`w-full text-left px-2.5 py-1.5 rounded text-[12px] transition-colors border ${
                     active
                       ? 'bg-[#00b8d4]/14 text-white border-[#00b8d4]/50'
                       : 'bg-[#171a1e] text-slate-300 border-[#2d323a] hover:border-[#3f4752]'
                   }`}
                 >
-                  {opt.label}
+                  {fitLabels[id]}
                 </button>
               );
             })}
@@ -311,12 +331,12 @@ export const InspectorSidebar: React.FC<InspectorSidebarProps> = ({
             {isAnalyzingAi ? (
               <>
                 <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
-                <span>Analisando…</span>
+                <span>{t.analyzing}</span>
               </>
             ) : (
               <>
                 <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />
-                <span>Analisar foco e cores</span>
+                <span>{t.analyzeFocusColors}</span>
               </>
             )}
           </button>
@@ -324,7 +344,7 @@ export const InspectorSidebar: React.FC<InspectorSidebarProps> = ({
           {settings.fitMode === 'crop' && settings.aspectRatio !== 'original' && (
             <div className="mt-3">
               <div className="flex items-center justify-between mb-1.5">
-                <span className="text-[11px] text-slate-400">Ponto focal</span>
+                <span className="text-[11px] text-slate-400">{t.focalPoint}</span>
                 <span className="text-[10.5px] font-mono tabular-nums text-slate-400">
                   {Math.round(settings.anchorX * 100)}%, {Math.round(settings.anchorY * 100)}%
                 </span>
@@ -363,7 +383,7 @@ export const InspectorSidebar: React.FC<InspectorSidebarProps> = ({
             <div className="mt-3">
               <div className="flex items-center justify-between mb-1.5">
                 <label htmlFor="blur-range" className="text-[11px] text-slate-400">
-                  Desfoque
+                  {t.blurLabel}
                 </label>
                 <span className="text-[11px] font-mono tabular-nums text-slate-200">
                   {settings.blurRadius}px
@@ -385,7 +405,7 @@ export const InspectorSidebar: React.FC<InspectorSidebarProps> = ({
           {settings.fitMode === 'solid' && (
             <div className="mt-3">
               <div className="flex items-center justify-between mb-1.5">
-                <span className="text-[11px] text-slate-400">Cor de fundo</span>
+                <span className="text-[11px] text-slate-400">{t.bgColor}</span>
                 <span className="text-[11px] font-mono text-slate-300">{settings.solidColor}</span>
               </div>
               <div className="flex items-center gap-1.5 flex-wrap">
@@ -424,7 +444,7 @@ export const InspectorSidebar: React.FC<InspectorSidebarProps> = ({
         {/* Format & Size */}
         <section className="pt-3 border-t border-[#2d323a] space-y-3">
           <div>
-            <div className="text-[11px] font-medium text-slate-400 mb-1.5">Formato</div>
+            <div className="text-[11px] font-medium text-slate-400 mb-1.5">{t.format}</div>
             <div className="grid grid-cols-4 gap-1 p-0.5 rounded bg-[#171a1e] border border-[#2d323a]">
               {FORMAT_OPTIONS.map((opt) => {
                 const active = settings.format === opt.id;
@@ -456,7 +476,7 @@ export const InspectorSidebar: React.FC<InspectorSidebarProps> = ({
                   className="w-3.5 h-3.5 rounded accent-[#00b8d4]"
                 />
                 <span className="text-[11.5px] font-medium text-slate-200">
-                  Fundo transparente ({settings.format === 'image/png' ? 'PNG' : 'GIF'})
+                  {t.transparentBg} ({settings.format === 'image/png' ? 'PNG' : 'GIF'})
                 </span>
               </label>
 
@@ -470,14 +490,14 @@ export const InspectorSidebar: React.FC<InspectorSidebarProps> = ({
                       className="w-3.5 h-3.5 rounded accent-[#00b8d4]"
                     />
                     <span className="text-[11px] text-slate-300">
-                      Remover cor de fundo (chroma)
+                      {t.removeColorKey}
                     </span>
                   </label>
 
                   {settings.removeColorKey && (
                     <div className="space-y-2">
                       <div className="flex items-center justify-between gap-2">
-                        <span className="text-[10.5px] text-slate-400">Cor alvo</span>
+                        <span className="text-[10.5px] text-slate-400">{t.targetColor}</span>
                         <label className="inline-flex items-center gap-1.5 cursor-pointer">
                           <span className="text-[10.5px] font-mono text-slate-300">
                             {settings.colorKeyHex}
@@ -494,7 +514,7 @@ export const InspectorSidebar: React.FC<InspectorSidebarProps> = ({
                       <div>
                         <div className="flex items-center justify-between mb-1">
                           <label htmlFor="chroma-tol" className="text-[10.5px] text-slate-400">
-                            Tolerância
+                            {t.tolerance}
                           </label>
                           <span className="text-[10.5px] font-mono tabular-nums text-slate-300">
                             {settings.colorKeyTolerance}%
@@ -522,7 +542,7 @@ export const InspectorSidebar: React.FC<InspectorSidebarProps> = ({
             <div>
               <div className="flex items-center justify-between mb-1.5">
                 <label htmlFor="quality-range" className="text-[11px] text-slate-400">
-                  Qualidade
+                  {t.quality}
                 </label>
                 <span className="text-[11px] font-mono tabular-nums text-slate-200">
                   {Math.round(settings.quality * 100)}%
@@ -542,9 +562,9 @@ export const InspectorSidebar: React.FC<InspectorSidebarProps> = ({
           )}
 
           <div>
-            <div className="text-[11px] font-medium text-slate-400 mb-1.5">Lado máximo (px)</div>
+            <div className="text-[11px] font-medium text-slate-400 mb-1.5">{t.maxSide}</div>
             <div className="grid grid-cols-3 gap-1">
-              {RESIZE_OPTIONS.map((opt) => {
+              {resizeOptions.map((opt) => {
                 const active = settings.resizePreset === opt.id;
                 return (
                   <button
@@ -567,7 +587,7 @@ export const InspectorSidebar: React.FC<InspectorSidebarProps> = ({
           {settings.resizePreset === 'custom' && (
             <div>
               <label htmlFor="custom-max-width" className="block text-[11px] text-slate-400 mb-1">
-                Valor máximo (px)
+                {t.customMaxLabel}
               </label>
               <input
                 id="custom-max-width"
@@ -583,7 +603,7 @@ export const InspectorSidebar: React.FC<InspectorSidebarProps> = ({
 
           <div>
             <label htmlFor="file-suffix" className="block text-[11px] text-slate-400 mb-1">
-              Sufixo do arquivo
+              {t.fileSuffix}
             </label>
             <input
               id="file-suffix"
@@ -599,13 +619,13 @@ export const InspectorSidebar: React.FC<InspectorSidebarProps> = ({
         {/* Active Destination */}
         <section className="pt-3 border-t border-[#2d323a]">
           <div className="flex items-center justify-between mb-1">
-            <span className="text-[11px] font-medium text-slate-400">Destino ativo</span>
+            <span className="text-[11px] font-medium text-slate-400">{t.activeDestination}</span>
             <button
               type="button"
               onClick={onOpenDestinations}
               className="text-[11px] text-[#00b8d4] hover:text-[#4dd7ee] transition-colors"
             >
-              Configurar
+              {t.configure}
             </button>
           </div>
           <div className="text-[11.5px] text-slate-200 truncate" title={destinationSummary}>
@@ -620,7 +640,7 @@ export const InspectorSidebar: React.FC<InspectorSidebarProps> = ({
               disabled={destination === 'zip'}
               className="w-3.5 h-3.5 rounded accent-[#00b8d4] disabled:opacity-40"
             />
-            <span className="text-[11px] text-slate-400">Auto-salvar ao adicionar</span>
+            <span className="text-[11px] text-slate-400">{t.autoSaveOnDrop}</span>
           </label>
         </section>
       </div>

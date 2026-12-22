@@ -69,6 +69,13 @@ import { PreviewCanvas } from './components/PreviewCanvas';
 import { HistoryView } from './components/HistoryView';
 import { DestinationsView } from './components/DestinationsView';
 import { LinuxCliView } from './components/LinuxCliView';
+import {
+  LANGUAGES,
+  type LangCode,
+  TRANSLATIONS,
+  loadSavedLang,
+  saveLang,
+} from './lib/i18n';
 
 const SETTINGS_STORAGE_KEY = 'framelx_settings_v1';
 const REMOTE_STORAGE_KEY = 'framelx_remote_profile_v1';
@@ -100,14 +107,6 @@ const DEFAULT_REMOTE: RemoteProfile = {
   port: '22',
   username: '',
   remoteDir: '/public_html/imagens',
-};
-
-const FIT_SHORT_LABELS: Record<ProcessingSettings['fitMode'], string> = {
-  crop: 'Corte auto',
-  mirror: 'Borda adapt.',
-  blur: 'Desfoque',
-  'ai-gradient': 'Gradiente IA',
-  solid: 'Cor sólida',
 };
 
 interface DirPickerWindow extends Window {
@@ -144,6 +143,11 @@ function loadSavedRemoteProfile(): RemoteProfile {
 type DrawerPanel = 'inspector' | 'remote' | null;
 
 export default function App() {
+  const [lang, setLang] = useState<LangCode>(loadSavedLang);
+  const [langMenuOpen, setLangMenuOpen] = useState(false);
+  const langMenuRef = useRef<HTMLDivElement | null>(null);
+  const t = TRANSLATIONS[lang];
+
   const [view, setView] = useState<AppView>('batch');
   const [drawer, setDrawer] = useState<DrawerPanel>('inspector');
   const [showFilmstrip, setShowFilmstrip] = useState(true);
@@ -211,6 +215,29 @@ export default function App() {
       // Ignore storage quota errors
     }
   }, [remoteProfile]);
+
+  useEffect(() => {
+    saveLang(lang);
+    document.documentElement.lang = lang;
+  }, [lang]);
+
+  useEffect(() => {
+    if (!langMenuOpen) return;
+    const onPointerDown = (e: MouseEvent) => {
+      if (langMenuRef.current && !langMenuRef.current.contains(e.target as Node)) {
+        setLangMenuOpen(false);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setLangMenuOpen(false);
+    };
+    document.addEventListener('mousedown', onPointerDown);
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', onPointerDown);
+      document.removeEventListener('keydown', onKeyDown);
+    };
+  }, [langMenuOpen]);
 
   useEffect(() => {
     getAllHistory().then(setHistory);
@@ -334,21 +361,21 @@ export default function App() {
   const destinationSummary = useMemo(() => {
     switch (destination) {
       case 'local-folder':
-        return localFolderName ? `Pasta: ${localFolderName}` : 'Pasta local (selecione)';
+        return localFolderName ? `${t.destFolderPrefix}: ${localFolderName}` : t.destFolderPick;
       case 'remote':
         return remoteProfile.host.trim()
           ? `${remoteProfile.protocol.toUpperCase()} · ${remoteProfile.host}`
-          : 'FTP / SFTP (configurar)';
+          : t.destRemoteSetup;
       case 'drive': {
         if (!driveUser) return 'Google Drive';
         const folder = driveFolders.find((f) => f.id === selectedDriveFolderId);
-        return folder ? `Drive · ${folder.name}` : 'Drive · Meu Drive';
+        return folder ? `Drive · ${folder.name}` : `Drive · ${t.driveRoot}`;
       }
       case 'zip':
       default:
-        return 'Pacote ZIP';
+        return t.destZip;
     }
-  }, [destination, localFolderName, remoteProfile, driveUser, driveFolders, selectedDriveFolderId]);
+  }, [destination, localFolderName, remoteProfile, driveUser, driveFolders, selectedDriveFolderId, t]);
 
   const exportSingleItem = useCallback(
     async (
@@ -475,10 +502,7 @@ export default function App() {
     async (fileList: FileList | File[]) => {
       const files = Array.from(fileList).filter(isAcceptedImageFile);
       if (!files.length) {
-        showNotice(
-          'info',
-          'Nenhum formato suportado encontrado (use JPG, PNG, WebP, GIF, AVIF, HEIC ou JXL).'
-        );
+        showNotice('info', t.noticeUnsupported);
         return;
       }
 
@@ -525,7 +549,7 @@ export default function App() {
         }
       }
     },
-    [settings.autoSaveOnDrop, destination, exportSingleItem, showNotice]
+    [settings.autoSaveOnDrop, destination, exportSingleItem, showNotice, t.noticeUnsupported]
   );
 
   useEffect(() => {
@@ -613,10 +637,10 @@ export default function App() {
     if (errCount === 0) {
       showNotice(
         'ok',
-        `${okCount} ${okCount === 1 ? 'imagem exportada' : 'imagens exportadas'} com sucesso.`
+        `${okCount} ${okCount === 1 ? t.noticeExportedOne : t.noticeExportedMany}`
       );
     } else {
-      showNotice('error', `${okCount} salva(s), ${errCount} com falha.`);
+      showNotice('error', `${okCount} / ${errCount} (${t.error})`);
     }
   };
 
@@ -741,7 +765,7 @@ export default function App() {
       {/* Row 1: Compact OS-style Window Titlebar (28px, exact NotepadLX proportion) */}
       <div className="h-[28px] shrink-0 px-3 bg-[#181a1d] border-b border-[#262a30] flex items-center justify-between text-[11.5px]">
         <span className="text-slate-300 font-medium truncate">
-          MopukuXC — Processador de Imagens em Lote para Linux
+          MopukuXC — {t.appSubtitle}
         </span>
         <div className="flex items-center gap-2 text-slate-400">
           <button
@@ -787,13 +811,13 @@ export default function App() {
             </span>
           </button>
 
-          <nav className="flex items-center gap-3.5 text-[12px] text-slate-300" aria-label="Menu principal">
+          <nav className="flex items-center gap-3.5 text-[12px] text-slate-300" aria-label="Main menu">
             <button
               type="button"
               onClick={() => fileInputRef.current?.click()}
               className="hover:text-white whitespace-nowrap shrink-0 transition-colors"
             >
-              Arquivo
+              {t.menuFile}
             </button>
             <button
               type="button"
@@ -805,7 +829,7 @@ export default function App() {
                 view === 'batch' && drawer === 'inspector' ? 'text-white' : ''
               }`}
             >
-              Ajustes
+              {t.menuSettings}
             </button>
             <button
               type="button"
@@ -814,7 +838,7 @@ export default function App() {
                 view === 'destinations' ? 'text-[#4dd7ee]' : ''
               }`}
             >
-              Destinos
+              {t.menuDestinations}
             </button>
             <button
               type="button"
@@ -823,7 +847,7 @@ export default function App() {
                 view === 'history' ? 'text-[#4dd7ee]' : ''
               }`}
             >
-              Histórico
+              {t.menuHistory}
             </button>
             <button
               type="button"
@@ -832,14 +856,58 @@ export default function App() {
                 view === 'linux' ? 'text-[#4dd7ee]' : ''
               }`}
             >
-              Linux CLI
+              {t.menuLinuxCli}
             </button>
           </nav>
         </div>
 
-        <div className="hidden sm:flex items-center gap-1.5 text-[11.5px] text-slate-400 shrink-0">
-          <Globe className="w-3.5 h-3.5" aria-hidden="true" />
-          <span>PT</span>
+        <div className="relative shrink-0" ref={langMenuRef}>
+          <button
+            type="button"
+            onClick={() => setLangMenuOpen((open) => !open)}
+            aria-haspopup="listbox"
+            aria-expanded={langMenuOpen}
+            aria-label="Language"
+            className="flex items-center gap-1 px-1.5 h-[22px] rounded text-[11.5px] text-slate-300 hover:text-white hover:bg-white/[0.06] transition-colors"
+          >
+            <Globe className="w-3.5 h-3.5" aria-hidden="true" />
+            <span className="font-mono font-medium">
+              {LANGUAGES.find((l) => l.code === lang)?.short ?? 'PT'}
+            </span>
+          </button>
+
+          {langMenuOpen && (
+            <ul
+              role="listbox"
+              aria-label="Select language"
+              className="absolute right-0 top-[26px] z-50 w-40 rounded border border-[#343a44] bg-[#1a1d21] py-1 shadow-xl shadow-black/60"
+            >
+              {LANGUAGES.map((item) => {
+                const active = item.code === lang;
+                return (
+                  <li key={item.code}>
+                    <button
+                      type="button"
+                      role="option"
+                      aria-selected={active}
+                      onClick={() => {
+                        setLang(item.code);
+                        setLangMenuOpen(false);
+                      }}
+                      className={`w-full px-2.5 py-1.5 flex items-center justify-between text-[12px] transition-colors ${
+                        active
+                          ? 'bg-[#00b8d4]/15 text-[#4dd7ee] font-medium'
+                          : 'text-slate-300 hover:bg-white/[0.06] hover:text-white'
+                      }`}
+                    >
+                      <span>{item.label}</span>
+                      <span className="font-mono text-[10px] opacity-75">{item.short}</span>
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
         </div>
       </header>
 
@@ -850,8 +918,8 @@ export default function App() {
           <button
             type="button"
             onClick={() => fileInputRef.current?.click()}
-            title="Adicionar imagens"
-            aria-label="Adicionar imagens"
+            title={t.addImages}
+            aria-label={t.addImages}
             className="w-[26px] h-[26px] rounded flex items-center justify-center text-slate-300 hover:text-white hover:bg-white/[0.06] transition-colors"
           >
             <FilePlus2 className="w-4 h-4" aria-hidden="true" />
@@ -861,8 +929,8 @@ export default function App() {
             type="button"
             onClick={handlePickLocalFolder}
             disabled={!folderApiSupported}
-            title="Escolher pasta de destino local"
-            aria-label="Escolher pasta de destino local"
+            title={t.pickLocalFolder}
+            aria-label={t.pickLocalFolder}
             className="w-[26px] h-[26px] rounded flex items-center justify-center text-slate-300 hover:text-white hover:bg-white/[0.06] disabled:opacity-35 transition-colors"
           >
             <FolderOpen className="w-4 h-4" aria-hidden="true" />
@@ -872,8 +940,8 @@ export default function App() {
             type="button"
             onClick={handleExportBatch}
             disabled={isExporting || queue.length === 0}
-            title="Exportar lote"
-            aria-label="Exportar lote"
+            title={t.exportBatch}
+            aria-label={t.exportBatch}
             className="relative w-[26px] h-[26px] rounded flex items-center justify-center text-slate-300 hover:text-white hover:bg-white/[0.06] disabled:opacity-35 transition-colors"
           >
             {isExporting ? (
@@ -892,8 +960,8 @@ export default function App() {
             type="button"
             onClick={handleClearQueue}
             disabled={queue.length === 0}
-            title="Limpar fila"
-            aria-label="Limpar fila"
+            title={t.clearQueue}
+            aria-label={t.clearQueue}
             className="w-[26px] h-[26px] rounded flex items-center justify-center text-slate-400 hover:text-white hover:bg-white/[0.06] disabled:opacity-30 transition-colors"
           >
             <X className="w-4 h-4" aria-hidden="true" />
@@ -915,7 +983,7 @@ export default function App() {
                     : 'text-slate-400 border border-transparent hover:text-white hover:bg-white/[0.05]'
                 }`}
               >
-                {ratio === 'original' ? 'Orig' : ratio}
+                {ratio === 'original' ? t.origShort : ratio}
               </button>
             );
           })}
@@ -927,8 +995,8 @@ export default function App() {
             type="button"
             onClick={() => setCompareMode((prev) => !prev)}
             disabled={!selectedImage}
-            title="Comparar antes e depois"
-            aria-label="Comparar antes e depois"
+            title={t.compareBeforeAfter}
+            aria-label={t.compareBeforeAfter}
             className={`w-[26px] h-[26px] rounded flex items-center justify-center transition-colors disabled:opacity-35 ${
               compareMode
                 ? 'bg-[#00b8d4]/18 text-[#4dd7ee] border border-[#00b8d4]/50'
@@ -942,8 +1010,8 @@ export default function App() {
             type="button"
             onClick={handleAnalyzeSelectedAi}
             disabled={!selectedImage || isAnalyzingAi}
-            title="Analisar foco e cores com IA"
-            aria-label="Analisar foco e cores com IA"
+            title={t.analyzeAiTitle}
+            aria-label={t.analyzeAiTitle}
             className="w-[26px] h-[26px] rounded flex items-center justify-center text-slate-300 hover:text-[#4dd7ee] hover:bg-white/[0.06] disabled:opacity-35 transition-colors"
           >
             {isAnalyzingAi ? (
@@ -956,8 +1024,8 @@ export default function App() {
           <button
             type="button"
             onClick={() => setShowFilmstrip((prev) => !prev)}
-            title="Mostrar ou ocultar miniaturas da fila"
-            aria-label="Mostrar ou ocultar miniaturas da fila"
+            title={t.toggleFilmstrip}
+            aria-label={t.toggleFilmstrip}
             className={`w-[26px] h-[26px] rounded flex items-center justify-center transition-colors ${
               showFilmstrip
                 ? 'bg-[#00b8d4]/18 text-[#4dd7ee] border border-[#00b8d4]/50'
@@ -970,8 +1038,8 @@ export default function App() {
           <button
             type="button"
             onClick={() => setDrawer((prev) => (prev ? null : 'inspector'))}
-            title="Alternar painel lateral"
-            aria-label="Alternar painel lateral"
+            title={t.toggleSidebar}
+            aria-label={t.toggleSidebar}
             className="w-[26px] h-[26px] rounded flex items-center justify-center text-slate-300 hover:text-white hover:bg-white/[0.06] transition-colors"
           >
             <PanelLeft className="w-4 h-4" aria-hidden="true" />
@@ -985,10 +1053,10 @@ export default function App() {
           className="h-[24px] px-3 rounded text-[11.5px] font-semibold bg-[#00b8d4] hover:bg-[#22cbe6] text-[#0b121a] disabled:opacity-40 disabled:cursor-not-allowed transition-colors whitespace-nowrap shrink-0"
         >
           {isExporting
-            ? 'Exportando…'
+            ? t.exporting
             : queue.length > 0
-            ? `Exportar (${queue.length})`
-            : 'Exportar'}
+            ? `${t.exportBatch} (${queue.length})`
+            : t.exportBatch}
         </button>
       </div>
 
@@ -1036,8 +1104,8 @@ export default function App() {
               setView('batch');
               handleToggleDrawer('inspector');
             }}
-            title="Ajustes de corte e fundo"
-            aria-label="Ajustes de corte e fundo"
+            title={t.batchSettings}
+            aria-label={t.batchSettings}
             className={`w-[32px] h-[32px] rounded flex items-center justify-center transition-colors border ${
               drawer === 'inspector'
                 ? 'bg-[#00b8d4]/15 border-[#00b8d4]/50 text-[#4dd7ee]'
@@ -1050,8 +1118,8 @@ export default function App() {
           <button
             type="button"
             onClick={() => handleToggleDrawer('remote')}
-            title="FTP / SFTP e Google Drive"
-            aria-label="FTP / SFTP e Google Drive"
+            title={t.menuDestinations}
+            aria-label={t.menuDestinations}
             className={`w-[32px] h-[32px] rounded flex items-center justify-center transition-colors border ${
               drawer === 'remote'
                 ? 'bg-[#00b8d4]/15 border-[#00b8d4]/50 text-[#4dd7ee]'
@@ -1064,8 +1132,8 @@ export default function App() {
           <button
             type="button"
             onClick={() => setView('history')}
-            title="Histórico de processamento"
-            aria-label="Histórico de processamento"
+            title={t.historyTitle}
+            aria-label={t.historyTitle}
             className={`w-[32px] h-[32px] rounded flex items-center justify-center transition-colors border ${
               view === 'history'
                 ? 'bg-[#00b8d4]/15 border-[#00b8d4]/50 text-[#4dd7ee]'
@@ -1078,8 +1146,8 @@ export default function App() {
           <button
             type="button"
             onClick={() => setView('linux')}
-            title="Script Linux CLI (Ubuntu/Debian)"
-            aria-label="Script Linux CLI"
+            title={t.menuLinuxCli}
+            aria-label={t.menuLinuxCli}
             className={`w-[32px] h-[32px] rounded flex items-center justify-center transition-colors border ${
               view === 'linux'
                 ? 'bg-[#00b8d4]/15 border-[#00b8d4]/50 text-[#4dd7ee]'
@@ -1093,6 +1161,7 @@ export default function App() {
         {/* Collapsible Side Drawer (248px, matching NotepadLX screenshot) */}
         {drawer === 'inspector' && (
           <InspectorSidebar
+            t={t}
             settings={settings}
             onChange={updateSettings}
             destination={destination}
@@ -1107,6 +1176,7 @@ export default function App() {
 
         {drawer === 'remote' && (
           <RemoteDrawer
+            t={t}
             destination={destination}
             onSelectDestination={setDestination}
             localFolderName={localFolderName}
@@ -1186,18 +1256,18 @@ export default function App() {
             {queue.length === 0 && view === 'batch' && (
               <div className="h-full px-3 flex items-center gap-2 border-r border-[#2d323a] bg-[#22262d] text-white border-t-2 border-t-[#00b8d4] text-[12px] whitespace-nowrap shrink-0">
                 <span className="font-mono text-[10px] font-semibold text-[#00b8d4]">IMG</span>
-                <span>novo-lote</span>
+                <span>{t.newBatchTab}</span>
               </div>
             )}
 
             {view === 'history' && (
               <div className="h-full px-3 flex items-center gap-2 border-r border-[#2d323a] bg-[#22262d] text-white border-t-2 border-t-[#00b8d4] text-[12px] whitespace-nowrap shrink-0">
                 <span className="font-mono text-[10px] font-semibold text-[#00b8d4]">LOG</span>
-                <span>Histórico</span>
+                <span>{t.historyTab}</span>
                 <button
                   type="button"
                   onClick={() => setView('batch')}
-                  aria-label="Fechar histórico"
+                  aria-label="Close"
                   className="text-slate-500 hover:text-white"
                 >
                   <X className="w-3 h-3" aria-hidden="true" />
@@ -1208,7 +1278,7 @@ export default function App() {
             {view === 'destinations' && (
               <div className="h-full px-3 flex items-center gap-2 border-r border-[#2d323a] bg-[#22262d] text-white border-t-2 border-t-[#00b8d4] text-[12px] whitespace-nowrap shrink-0">
                 <span className="font-mono text-[10px] font-semibold text-[#00b8d4]">NET</span>
-                <span>Destinos</span>
+                <span>{t.destinationsTab}</span>
                 <button
                   type="button"
                   onClick={() => setView('batch')}
@@ -1251,6 +1321,7 @@ export default function App() {
             {view === 'batch' && (
               <>
                 <PreviewCanvas
+                  t={t}
                   image={selectedImage}
                   settings={settings}
                   isDraggingOver={isDraggingOver}
@@ -1301,19 +1372,19 @@ export default function App() {
                             </div>
                             <div className="text-[10px] mt-0.5">
                               {item.status === 'saved' && (
-                                <span className="text-[#57d99b]">Salva</span>
+                                <span className="text-[#57d99b]">{t.saved}</span>
                               )}
                               {item.status === 'processing' && (
-                                <span className="text-[#4dd7ee]">Salvando…</span>
+                                <span className="text-[#4dd7ee]">{t.saving}</span>
                               )}
                               {item.status === 'analyzing' && (
                                 <span className="text-[#4dd7ee]">IA…</span>
                               )}
                               {item.status === 'error' && (
-                                <span className="text-[#f66151]">Erro</span>
+                                <span className="text-[#f66151]">{t.error}</span>
                               )}
                               {item.status === 'ready' && (
-                                <span className="text-slate-400">Pronta</span>
+                                <span className="text-slate-400">{t.ready}</span>
                               )}
                             </div>
                           </div>
@@ -1327,6 +1398,8 @@ export default function App() {
 
             {view === 'history' && (
               <HistoryView
+                lang={lang}
+                t={t}
                 records={history}
                 onDeleteRecord={handleDeleteHistory}
                 onClearAll={handleClearHistory}
@@ -1335,6 +1408,7 @@ export default function App() {
 
             {view === 'destinations' && (
               <DestinationsView
+                t={t}
                 destination={destination}
                 onSelectDestination={setDestination}
                 localFolderName={localFolderName}
@@ -1359,7 +1433,7 @@ export default function App() {
             )}
 
             {view === 'linux' && (
-              <LinuxCliView settings={settings} remoteProfile={remoteProfile} />
+              <LinuxCliView t={t} settings={settings} remoteProfile={remoteProfile} />
             )}
           </main>
         </div>
@@ -1386,13 +1460,13 @@ export default function App() {
               </span>
             </>
           ) : (
-            <span>0 arquivos</span>
+            <span>0 {t.filesWord}</span>
           )}
           {queue.length > 0 && (
             <>
               <span aria-hidden="true">·</span>
               <span>
-                {queue.length} {queue.length === 1 ? 'imagem' : 'imagens'}
+                {queue.length} {queue.length === 1 ? t.imageSingular : t.imagePlural}
               </span>
             </>
           )}
@@ -1400,12 +1474,22 @@ export default function App() {
 
         <div className="hidden sm:flex items-center gap-3 shrink-0">
           <span>{getAspectLabel(settings)}</span>
-          <span>{FIT_SHORT_LABELS[settings.fitMode]}</span>
+          <span>
+            {settings.fitMode === 'crop'
+              ? t.fitCropShort
+              : settings.fitMode === 'mirror'
+              ? t.fitMirrorShort
+              : settings.fitMode === 'blur'
+              ? t.fitBlurShort
+              : settings.fitMode === 'ai-gradient'
+              ? t.fitAiGradientShort
+              : t.fitSolidShort}
+          </span>
           <span>{destinationSummary}</span>
           {settings.format !== 'image/png' && settings.format !== 'image/gif' ? (
             <span>{Math.round(settings.quality * 100)}%</span>
           ) : (
-            <span>{settings.transparentBg ? 'Alpha ON' : 'Opaco'}</span>
+            <span>{settings.transparentBg ? t.alphaOn : t.opaque}</span>
           )}
         </div>
       </footer>
