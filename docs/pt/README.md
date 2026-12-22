@@ -25,7 +25,7 @@
 
 
 <p><br></p>
-## Recursos
+<h1>Recursos</h1>
 
 - **Fila em lote com arrastar e soltar** — prévia ao vivo em Canvas com comparador **Antes / Depois** e estimativa de tamanho.
 - **Proporções e dimensões exatas**:
