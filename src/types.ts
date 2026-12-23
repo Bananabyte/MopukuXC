@@ -40,6 +40,14 @@ export interface AiFramingSuggestion {
   note: string;
 }
 
+export interface ImageAdjustments {
+  sharpness: number; // 0..100 (default 0)
+  contrast: number; // -100..100 (default 0)
+  brightness: number; // -100..100 (default 0)
+  saturation: number; // -100..100 (default 0)
+  temperature: number; // -100..100 (default 0, cool to warm)
+}
+
 export interface QueuedImage {
   id: string;
   file: File;
@@ -54,6 +62,7 @@ export interface QueuedImage {
   statusMessage?: string;
   outputSize?: number;
   aiSuggestion?: AiFramingSuggestion;
+  adjustments?: ImageAdjustments;
 }
 
 export interface ProcessingSettings {
@@ -65,6 +74,8 @@ export interface ProcessingSettings {
   anchorX: number; // 0..1
   anchorY: number; // 0..1
   blurRadius: number; // 10..60
+  edgeFadePercent: number; // 0..50 (% of exposed image edge faded to transparent)
+  zoom: number; // 100..300 (% scale inside output frame)
   solidColor: string;
   transparentBg: boolean;
   removeColorKey: boolean;

@@ -27,11 +27,13 @@ import type {
   DestinationType,
   DriveFolder,
   HistoryRecord,
+  ImageAdjustments,
   ProcessingSettings,
   QueuedImage,
   RemoteProfile,
 } from './types';
 import {
+  DEFAULT_ADJUSTMENTS,
   blobToBase64,
   buildOutputFilename,
   computeTargetDimensions,
@@ -41,6 +43,7 @@ import {
   formatBytes,
   getAspectLabel,
   getFormatShortLabel,
+  hasActiveAdjustments,
   isAcceptedImageFile,
   processImageToBlob,
   supportsTransparency,
@@ -87,6 +90,8 @@ const DEFAULT_SETTINGS: ProcessingSettings = {
   anchorX: 0.5,
   anchorY: 0.5,
   blurRadius: 28,
+  edgeFadePercent: 0,
+  zoom: 100,
   solidColor: '#171a1e',
   transparentBg: true,
   removeColorKey: false,
@@ -356,6 +361,54 @@ export default function App() {
     [queue, selectedId]
   );
 
+  const activeAdjustments = useMemo<ImageAdjustments>(
+    () => selectedImage?.adjustments ?? DEFAULT_ADJUSTMENTS,
+    [selectedImage]
+  );
+
+  const handleChangeAdjustments = useCallback(
+    (patch: Partial<ImageAdjustments>) => {
+      if (!selectedImage) return;
+      setQueue((prev) =>
+        prev.map((q) =>
+          q.id === selectedImage.id
+            ? {
+                ...q,
+                adjustments: {
+                  ...(q.adjustments ?? DEFAULT_ADJUSTMENTS),
+                  ...patch,
+                },
+              }
+            : q
+        )
+      );
+    },
+    [selectedImage]
+  );
+
+  const handleResetAdjustments = useCallback(() => {
+    if (!selectedImage) return;
+    setQueue((prev) =>
+      prev.map((q) =>
+        q.id === selectedImage.id ? { ...q, adjustments: undefined } : q
+      )
+    );
+  }, [selectedImage]);
+
+  const handleApplyAdjustmentsToAll = useCallback(() => {
+    if (!selectedImage || queue.length < 2) return;
+    const snapshot = selectedImage.adjustments
+      ? { ...selectedImage.adjustments }
+      : undefined;
+    setQueue((prev) =>
+      prev.map((q) => ({
+        ...q,
+        adjustments: snapshot ? { ...snapshot } : undefined,
+      }))
+    );
+    showNotice('info', t.appliedToAllNotice);
+  }, [selectedImage, queue.length, showNotice, t.appliedToAllNotice]);
+
   const destinationSummary = useMemo(() => {
     switch (destination) {
       case 'local-folder':
@@ -391,7 +444,12 @@ export default function App() {
       let outputSize = 0;
 
       try {
-        const result = await processImageToBlob(item.previewUrl, settings, item.aiSuggestion);
+        const result = await processImageToBlob(
+          item.previewUrl,
+          settings,
+          item.aiSuggestion,
+          item.adjustments
+        );
         width = result.width;
         height = result.height;
         thumbnailDataUrl = result.thumbnailDataUrl;
@@ -1127,6 +1185,12 @@ export default function App() {
             t={t}
             settings={settings}
             onChange={updateSettings}
+            adjustments={activeAdjustments}
+            hasSelectedImage={Boolean(selectedImage)}
+            queueCount={queue.length}
+            onChangeAdjustments={handleChangeAdjustments}
+            onResetAdjustments={handleResetAdjustments}
+            onApplyAdjustmentsToAll={handleApplyAdjustmentsToAll}
             destination={destination}
             destinationSummary={destinationSummary}
             onOpenDestinations={() => setDrawer('remote')}
@@ -1333,7 +1397,7 @@ export default function App() {
                             <div className="text-[10px] font-mono tabular-nums text-slate-400">
                               {dims.width}×{dims.height}
                             </div>
-                            <div className="text-[10px] mt-0.5">
+                            <div className="text-[10px] mt-0.5 flex items-center gap-1.5">
                               {item.status === 'saved' && (
                                 <span className="text-[#57d99b]">{t.saved}</span>
                               )}
@@ -1348,6 +1412,12 @@ export default function App() {
                               )}
                               {item.status === 'ready' && (
                                 <span className="text-slate-400">{t.ready}</span>
+                              )}
+                              {hasActiveAdjustments(item.adjustments) && (
+                                <span
+                                  className="w-1.5 h-1.5 rounded-full bg-[#00b8d4] shrink-0"
+                                  title={t.editedBadge}
+                                />
                               )}
                             </div>
                           </div>
@@ -1396,7 +1466,12 @@ export default function App() {
             )}
 
             {view === 'linux' && (
-              <LinuxCliView t={t} settings={settings} remoteProfile={remoteProfile} />
+              <LinuxCliView
+                t={t}
+                settings={settings}
+                remoteProfile={remoteProfile}
+                adjustments={selectedImage?.adjustments}
+              />
             )}
           </main>
         </div>

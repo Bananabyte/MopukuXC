@@ -97,6 +97,10 @@ input[type="range"].framelx-slider::-moz-range-thumb {
   cursor: pointer;
 }
 
+input[type="range"].framelx-slider.framelx-slider-temp {
+  background: linear-gradient(90deg, #4b8fe8 0%, #64748b 50%, #f59e42 100%);
+}
+
 /* Transparency checkerboard for PNG/WebP previews */
 .checkerboard-dark {
   background-image:

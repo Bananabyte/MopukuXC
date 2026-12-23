@@ -1,9 +1,29 @@
 import type {
   AiFramingSuggestion,
   AspectRatioOption,
+  ImageAdjustments,
   OutputFormat,
   ProcessingSettings,
 } from '../types';
+
+export const DEFAULT_ADJUSTMENTS: ImageAdjustments = {
+  sharpness: 0,
+  contrast: 0,
+  brightness: 0,
+  saturation: 0,
+  temperature: 0,
+};
+
+export function hasActiveAdjustments(adj?: ImageAdjustments): boolean {
+  if (!adj) return false;
+  return (
+    adj.sharpness !== 0 ||
+    adj.contrast !== 0 ||
+    adj.brightness !== 0 ||
+    adj.saturation !== 0 ||
+    adj.temperature !== 0
+  );
+}
 
 export function getRatioValue(
   aspect: AspectRatioOption,
@@ -274,13 +294,111 @@ function applyColorKeyTransparency(
   ctx.putImageData(imgData, 0, 0);
 }
 
+function applyImageAdjustments(
+  ctx: CanvasRenderingContext2D,
+  width: number,
+  height: number,
+  adjustments?: ImageAdjustments
+): void {
+  if (!adjustments || !hasActiveAdjustments(adjustments)) return;
+
+  const imgData = ctx.getImageData(0, 0, width, height);
+  const d = imgData.data;
+
+  const b = Math.max(-100, Math.min(100, adjustments.brightness || 0));
+  const c = Math.max(-100, Math.min(100, adjustments.contrast || 0));
+  const s = Math.max(-100, Math.min(100, adjustments.saturation || 0));
+  const t = Math.max(-100, Math.min(100, adjustments.temperature || 0));
+  const sharp = Math.max(0, Math.min(100, adjustments.sharpness || 0));
+
+  const hasColorPass = b !== 0 || c !== 0 || s !== 0 || t !== 0;
+
+  if (hasColorPass) {
+    const bFactor = 1 + (b / 100) * 0.85;
+    const cVal = (c / 100) * 128;
+    const cFactor = (259 * (cVal + 255)) / (255 * (259 - cVal));
+    const sFactor = 1 + s / 100;
+    const tNorm = t / 100;
+    const rShift = tNorm * 36;
+    const gShift = tNorm * 8;
+    const bShift = -tNorm * 36;
+
+    for (let i = 0; i < d.length; i += 4) {
+      if (d[i + 3] === 0) continue;
+
+      let r = d[i];
+      let g = d[i + 1];
+      let bl = d[i + 2];
+
+      if (b !== 0) {
+        r *= bFactor;
+        g *= bFactor;
+        bl *= bFactor;
+      }
+
+      if (c !== 0) {
+        r = cFactor * (r - 128) + 128;
+        g = cFactor * (g - 128) + 128;
+        bl = cFactor * (bl - 128) + 128;
+      }
+
+      if (t !== 0) {
+        r += rShift;
+        g += gShift;
+        bl += bShift;
+      }
+
+      if (s !== 0) {
+        const lum = 0.2126 * r + 0.7152 * g + 0.0722 * bl;
+        r = lum + (r - lum) * sFactor;
+        g = lum + (g - lum) * sFactor;
+        bl = lum + (bl - lum) * sFactor;
+      }
+
+      d[i] = r < 0 ? 0 : r > 255 ? 255 : Math.round(r);
+      d[i + 1] = g < 0 ? 0 : g > 255 ? 255 : Math.round(g);
+      d[i + 2] = bl < 0 ? 0 : bl > 255 ? 255 : Math.round(bl);
+    }
+  }
+
+  if (sharp > 0 && width >= 3 && height >= 3) {
+    const src = new Uint8ClampedArray(d);
+    const amount = (sharp / 100) * 1.1;
+    const centerWeight = 1 + 4 * amount;
+    const stride = width * 4;
+
+    for (let y = 1; y < height - 1; y++) {
+      const rowOffset = y * stride;
+      for (let x = 1; x < width - 1; x++) {
+        const idx = rowOffset + x * 4;
+        if (src[idx + 3] === 0) continue;
+
+        const up = idx - stride;
+        const down = idx + stride;
+        const left = idx - 4;
+        const right = idx + 4;
+
+        for (let ch = 0; ch < 3; ch++) {
+          const val =
+            src[idx + ch] * centerWeight -
+            amount * (src[up + ch] + src[down + ch] + src[left + ch] + src[right + ch]);
+          d[idx + ch] = val < 0 ? 0 : val > 255 ? 255 : Math.round(val);
+        }
+      }
+    }
+  }
+
+  ctx.putImageData(imgData, 0, 0);
+}
+
 export function drawProcessedCanvas(
   canvas: HTMLCanvasElement,
   img: HTMLImageElement,
   settings: ProcessingSettings,
   targetW: number,
   targetH: number,
-  aiSuggestion?: AiFramingSuggestion
+  aiSuggestion?: AiFramingSuggestion,
+  adjustments?: ImageAdjustments
 ): void {
   canvas.width = targetW;
   canvas.height = targetH;
@@ -297,36 +415,63 @@ export function drawProcessedCanvas(
   const useTransparent =
     Boolean(settings.transparentBg) && supportsTransparency(settings.format);
 
-  const anchorX = aiSuggestion && settings.fitMode === 'ai-gradient' ? aiSuggestion.anchorX : settings.anchorX;
-  const anchorY = aiSuggestion && settings.fitMode === 'ai-gradient' ? aiSuggestion.anchorY : settings.anchorY;
+  const anchorX = Math.min(
+    1,
+    Math.max(
+      0,
+      aiSuggestion && settings.fitMode === 'ai-gradient'
+        ? aiSuggestion.anchorX
+        : settings.anchorX
+    )
+  );
+  const anchorY = Math.min(
+    1,
+    Math.max(
+      0,
+      aiSuggestion && settings.fitMode === 'ai-gradient'
+        ? aiSuggestion.anchorY
+        : settings.anchorY
+    )
+  );
+  const zoomScale = Math.max(1, Math.min(3, (Number(settings.zoom) || 100) / 100));
 
   ctx.clearRect(0, 0, targetW, targetH);
 
-  // If aspect ratios match within tiny tolerance, just draw directly
+  // If aspect ratios match within tiny tolerance, draw directly (zoomed around focal anchor)
   if (Math.abs(srcRatio - dstRatio) < 0.005) {
     if (!useTransparent) {
       ctx.fillStyle = settings.solidColor || '#171a1e';
       ctx.fillRect(0, 0, targetW, targetH);
     }
-    ctx.drawImage(img, 0, 0, targetW, targetH);
+    if (zoomScale > 1.001) {
+      const sw = origW / zoomScale;
+      const sh = origH / zoomScale;
+      const sx = (origW - sw) * anchorX;
+      const sy = (origH - sh) * anchorY;
+      ctx.drawImage(img, sx, sy, sw, sh, 0, 0, targetW, targetH);
+    } else {
+      ctx.drawImage(img, 0, 0, targetW, targetH);
+    }
     if (useTransparent && settings.removeColorKey) {
       applyColorKeyTransparency(ctx, targetW, targetH, settings.colorKeyHex, settings.colorKeyTolerance);
     }
+    applyImageAdjustments(ctx, targetW, targetH, adjustments);
     return;
   }
 
   if (settings.fitMode === 'crop') {
-    let sx = 0;
-    let sy = 0;
     let sw = origW;
     let sh = origH;
     if (srcRatio > dstRatio) {
       sw = origH * dstRatio;
-      sx = (origW - sw) * Math.min(1, Math.max(0, anchorX));
     } else {
       sh = origW / dstRatio;
-      sy = (origH - sh) * Math.min(1, Math.max(0, anchorY));
     }
+    sw /= zoomScale;
+    sh /= zoomScale;
+    const sx = (origW - sw) * anchorX;
+    const sy = (origH - sh) * anchorY;
+
     if (!useTransparent) {
       ctx.fillStyle = settings.solidColor || '#171a1e';
       ctx.fillRect(0, 0, targetW, targetH);
@@ -335,33 +480,103 @@ export function drawProcessedCanvas(
     if (useTransparent && settings.removeColorKey) {
       applyColorKeyTransparency(ctx, targetW, targetH, settings.colorKeyHex, settings.colorKeyTolerance);
     }
+    applyImageAdjustments(ctx, targetW, targetH, adjustments);
     return;
   }
 
-  // Compute contained foreground rect
-  let fgW = targetW;
-  let fgH = targetH;
+  // Compute contained foreground rect (then apply user zoom inside the placeholder)
+  let baseFgW = targetW;
+  let baseFgH = targetH;
   if (srcRatio > dstRatio) {
-    fgH = targetW / srcRatio;
+    baseFgH = targetW / srcRatio;
   } else {
-    fgW = targetH * srcRatio;
+    baseFgW = targetH * srcRatio;
   }
-  const fgX = (targetW - fgW) / 2;
-  const fgY = (targetH - fgH) / 2;
+  const fgW = baseFgW * zoomScale;
+  const fgH = baseFgH * zoomScale;
+  const fgX = fgW <= targetW ? (targetW - fgW) / 2 : (targetW - fgW) * anchorX;
+  const fgY = fgH <= targetH ? (targetH - fgH) / 2 : (targetH - fgH) * anchorY;
 
-  // Transparent background padding for PNG / GIF
-  if (useTransparent) {
-    ctx.drawImage(img, fgX, fgY, fgW, fgH);
-    if (settings.removeColorKey) {
-      applyColorKeyTransparency(ctx, targetW, targetH, settings.colorKeyHex, settings.colorKeyTolerance);
+  const edgeFadePct = Math.max(0, Math.min(50, Number(settings.edgeFadePercent) || 0)) / 100;
+  const fadeHoriz = fgX > 0.5 && edgeFadePct > 0;
+  const fadeVert = fgY > 0.5 && edgeFadePct > 0;
+  const useEdgeFade = fadeHoriz || fadeVert;
+
+  const addSmoothFadeStops = (grad: CanvasGradient, p: number) => {
+    const c = Math.min(0.5, p);
+    grad.addColorStop(0, 'rgba(0,0,0,0)');
+    grad.addColorStop(c * 0.25, 'rgba(0,0,0,0.16)');
+    grad.addColorStop(c * 0.5, 'rgba(0,0,0,0.5)');
+    grad.addColorStop(c * 0.75, 'rgba(0,0,0,0.84)');
+    grad.addColorStop(c, 'rgba(0,0,0,1)');
+    if (c < 0.5) {
+      grad.addColorStop(1 - c, 'rgba(0,0,0,1)');
     }
+    grad.addColorStop(1 - c * 0.75, 'rgba(0,0,0,0.84)');
+    grad.addColorStop(1 - c * 0.5, 'rgba(0,0,0,0.5)');
+    grad.addColorStop(1 - c * 0.25, 'rgba(0,0,0,0.16)');
+    grad.addColorStop(1, 'rgba(0,0,0,0)');
+  };
+
+  const drawForeground = (withChromaKey = false) => {
+    if (!useEdgeFade && !withChromaKey) {
+      ctx.drawImage(img, fgX, fgY, fgW, fgH);
+      return;
+    }
+
+    const scaleCap = Math.min(1, 4096 / Math.max(fgW, fgH));
+    const fw = Math.max(1, Math.round(fgW * scaleCap));
+    const fh = Math.max(1, Math.round(fgH * scaleCap));
+    const fgCanvas = document.createElement('canvas');
+    fgCanvas.width = fw;
+    fgCanvas.height = fh;
+    const fctx = fgCanvas.getContext('2d');
+    if (!fctx) {
+      ctx.drawImage(img, fgX, fgY, fgW, fgH);
+      return;
+    }
+
+    fctx.imageSmoothingEnabled = true;
+    fctx.imageSmoothingQuality = 'high';
+    fctx.drawImage(img, 0, 0, fw, fh);
+
+    if (withChromaKey) {
+      applyColorKeyTransparency(fctx, fw, fh, settings.colorKeyHex, settings.colorKeyTolerance);
+    }
+
+    if (fadeHoriz) {
+      const gH = fctx.createLinearGradient(0, 0, fw, 0);
+      addSmoothFadeStops(gH, edgeFadePct);
+      fctx.globalCompositeOperation = 'destination-in';
+      fctx.fillStyle = gH;
+      fctx.fillRect(0, 0, fw, fh);
+      fctx.globalCompositeOperation = 'source-over';
+    }
+
+    if (fadeVert) {
+      const gV = fctx.createLinearGradient(0, 0, 0, fh);
+      addSmoothFadeStops(gV, edgeFadePct);
+      fctx.globalCompositeOperation = 'destination-in';
+      fctx.fillStyle = gV;
+      fctx.fillRect(0, 0, fw, fh);
+      fctx.globalCompositeOperation = 'source-over';
+    }
+
+    ctx.drawImage(fgCanvas, fgX, fgY, fgW, fgH);
+  };
+
+  // Transparent background padding for PNG / GIF / SVG
+  if (useTransparent) {
+    drawForeground(Boolean(settings.removeColorKey));
+    applyImageAdjustments(ctx, targetW, targetH, adjustments);
     return;
   }
 
   if (settings.fitMode === 'solid') {
     ctx.fillStyle = settings.solidColor || '#171a1e';
     ctx.fillRect(0, 0, targetW, targetH);
-    ctx.drawImage(img, fgX, fgY, fgW, fgH);
+    drawForeground(false);
+    applyImageAdjustments(ctx, targetW, targetH, adjustments);
     return;
   }
 
@@ -385,12 +600,17 @@ export function drawProcessedCanvas(
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, targetW, targetH);
 
-    // Subtle soft ambient halo behind the subject frame
-    ctx.save();
-    ctx.shadowColor = 'rgba(0,0,0,0.42)';
-    ctx.shadowBlur = Math.max(14, Math.min(48, targetW * 0.025));
-    ctx.drawImage(img, fgX, fgY, fgW, fgH);
-    ctx.restore();
+    // Subtle soft ambient halo only when image has crisp edges (skip with edge fade)
+    if (!useEdgeFade) {
+      ctx.save();
+      ctx.shadowColor = 'rgba(0,0,0,0.42)';
+      ctx.shadowBlur = Math.max(14, Math.min(48, targetW * 0.025));
+      drawForeground(false);
+      ctx.restore();
+    } else {
+      drawForeground(false);
+    }
+    applyImageAdjustments(ctx, targetW, targetH, adjustments);
     return;
   }
 
@@ -426,7 +646,8 @@ export function drawProcessedCanvas(
     ctx.fillStyle = vig;
     ctx.fillRect(0, 0, targetW, targetH);
 
-    ctx.drawImage(img, fgX, fgY, fgW, fgH);
+    drawForeground(false);
+    applyImageAdjustments(ctx, targetW, targetH, adjustments);
     return;
   }
 
@@ -468,8 +689,9 @@ export function drawProcessedCanvas(
   }
   ctx.restore();
 
-  // Sharp original image layered cleanly in center
-  ctx.drawImage(img, fgX, fgY, fgW, fgH);
+  // Sharp original image layered cleanly in center (or feathered seamlessly into edges)
+  drawForeground(false);
+  applyImageAdjustments(ctx, targetW, targetH, adjustments);
 }
 
 export async function decodeFileForPreview(file: File): Promise<{
@@ -513,7 +735,8 @@ export async function decodeFileForPreview(file: File): Promise<{
 export async function processImageToBlob(
   srcUrl: string,
   settings: ProcessingSettings,
-  aiSuggestion?: AiFramingSuggestion
+  aiSuggestion?: AiFramingSuggestion,
+  adjustments?: ImageAdjustments
 ): Promise<{
   blob: Blob;
   width: number;
@@ -524,7 +747,7 @@ export async function processImageToBlob(
   const { width, height } = computeTargetDimensions(img.naturalWidth, img.naturalHeight, settings);
 
   const canvas = document.createElement('canvas');
-  drawProcessedCanvas(canvas, img, settings, width, height, aiSuggestion);
+  drawProcessedCanvas(canvas, img, settings, width, height, aiSuggestion, adjustments);
 
   const serverFormats: OutputFormat[] = ['image/gif', 'image/avif', 'image/heic', 'image/jxl'];
   let blob: Blob;

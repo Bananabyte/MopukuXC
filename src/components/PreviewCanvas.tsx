@@ -63,7 +63,7 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
         const scale = Math.min(1, previewMax / Math.max(dims.width, dims.height));
         const pw = Math.max(1, Math.round(dims.width * scale));
         const ph = Math.max(1, Math.round(dims.height * scale));
-        drawProcessedCanvas(canvas, img, settings, pw, ph, image.aiSuggestion);
+        drawProcessedCanvas(canvas, img, settings, pw, ph, image.aiSuggestion, image.adjustments);
 
         const nativeEstimateFormats = new Set([
           'image/webp',

@@ -1,10 +1,11 @@
-import type { ProcessingSettings, RemoteProfile } from '../types';
+import type { ImageAdjustments, ProcessingSettings, RemoteProfile } from '../types';
 import { getExtensionForFormat } from './imageProcessor';
 
 export function generateLinuxBatchScript(
   settings: ProcessingSettings,
   remote: RemoteProfile,
-  includeRemoteSync: boolean
+  includeRemoteSync: boolean,
+  adjustments?: ImageAdjustments
 ): string {
   const ext = getExtensionForFormat(settings.format);
   const quality = Math.round(settings.quality * 100);
@@ -53,6 +54,30 @@ export function generateLinuxBatchScript(
     }
   }
 
+  const adjFlags: string[] = [];
+  if (adjustments) {
+    const b = Math.round(Math.max(-100, Math.min(100, adjustments.brightness || 0)) * 0.6);
+    const c = Math.round(Math.max(-100, Math.min(100, adjustments.contrast || 0)) * 0.6);
+    if (b !== 0 || c !== 0) {
+      adjFlags.push(`-brightness-contrast ${b}x${c}`);
+    }
+    if (adjustments.saturation) {
+      const satVal = Math.max(0, Math.min(200, Math.round(100 + adjustments.saturation)));
+      adjFlags.push(`-modulate 100,${satVal},100`);
+    }
+    if (adjustments.temperature) {
+      const tNorm = Math.max(-1, Math.min(1, adjustments.temperature / 100));
+      const rGain = (1 + tNorm * 0.14).toFixed(2);
+      const bGain = (1 - tNorm * 0.14).toFixed(2);
+      adjFlags.push(`-color-matrix "${rGain} 0 0 0 1 0 0 0 ${bGain}"`);
+    }
+    if (adjustments.sharpness && adjustments.sharpness > 0) {
+      const sigma = (0.5 + (adjustments.sharpness / 100) * 1.5).toFixed(2);
+      adjFlags.push(`-sharpen 0x${sigma}`);
+    }
+  }
+  const adjFlagStr = adjFlags.join(' ');
+
   const alphaFlag =
     settings.transparentBg &&
     (settings.format === 'image/png' ||
@@ -65,8 +90,8 @@ export function generateLinuxBatchScript(
 
   const convertCmd =
     settings.format === 'image/svg+xml'
-      ? `  tmp_png="$(mktemp --suffix=.png)"\n  convert "$img" -auto-orient ${resizeFlag} ${geometryStep} ${alphaFlag} "$tmp_png"\n  dims="$(identify -format '%w %h' "$tmp_png")"\n  w="\${dims%% *}"\n  h="\${dims##* }"\n  b64="$(base64 -w 0 "$tmp_png")"\n  printf '<?xml version="1.0" encoding="UTF-8"?>\\n<svg xmlns="http://www.w3.org/2000/svg" width="%s" height="%s" viewBox="0 0 %s %s">\\n  <image width="%s" height="%s" href="data:image/png;base64,%s" />\\n</svg>\\n' "$w" "$h" "$w" "$h" "$w" "$h" "$b64" > "$dest"\n  rm -f "$tmp_png"`
-      : `  convert "$img" -auto-orient ${resizeFlag} ${geometryStep} ${alphaFlag} -quality ${quality} "$dest"`;
+      ? `  tmp_png="$(mktemp --suffix=.png)"\n  convert "$img" -auto-orient ${resizeFlag} ${geometryStep} ${adjFlagStr} ${alphaFlag} "$tmp_png"\n  dims="$(identify -format '%w %h' "$tmp_png")"\n  w="\${dims%% *}"\n  h="\${dims##* }"\n  b64="$(base64 -w 0 "$tmp_png")"\n  printf '<?xml version="1.0" encoding="UTF-8"?>\\n<svg xmlns="http://www.w3.org/2000/svg" width="%s" height="%s" viewBox="0 0 %s %s">\\n  <image width="%s" height="%s" href="data:image/png;base64,%s" />\\n</svg>\\n' "$w" "$h" "$w" "$h" "$w" "$h" "$b64" > "$dest"\n  rm -f "$tmp_png"`
+      : `  convert "$img" -auto-orient ${resizeFlag} ${geometryStep} ${adjFlagStr} ${alphaFlag} -quality ${quality} "$dest"`;
 
   const lines = [
     '#!/usr/bin/env bash',

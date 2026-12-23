@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { Copy, Check, Download, Terminal } from 'lucide-react';
-import type { ProcessingSettings, RemoteProfile } from '../types';
+import type { ImageAdjustments, ProcessingSettings, RemoteProfile } from '../types';
 import { generateDesktopEntry, generateLinuxBatchScript } from '../lib/linuxScript';
 
 import type { Translation } from '../lib/i18n';
@@ -9,16 +9,22 @@ interface LinuxCliViewProps {
   t: Translation;
   settings: ProcessingSettings;
   remoteProfile: RemoteProfile;
+  adjustments?: ImageAdjustments;
 }
 
-export const LinuxCliView: React.FC<LinuxCliViewProps> = ({ t, settings, remoteProfile }) => {
+export const LinuxCliView: React.FC<LinuxCliViewProps> = ({
+  t,
+  settings,
+  remoteProfile,
+  adjustments,
+}) => {
   const [includeRemote, setIncludeRemote] = useState(Boolean(remoteProfile.host.trim()));
   const [copiedScript, setCopiedScript] = useState(false);
   const [copiedDesktop, setCopiedDesktop] = useState(false);
 
   const scriptContent = useMemo(
-    () => generateLinuxBatchScript(settings, remoteProfile, includeRemote),
-    [settings, remoteProfile, includeRemote]
+    () => generateLinuxBatchScript(settings, remoteProfile, includeRemote, adjustments),
+    [settings, remoteProfile, includeRemote, adjustments]
   );
 
   const desktopEntry = useMemo(() => generateDesktopEntry(), []);

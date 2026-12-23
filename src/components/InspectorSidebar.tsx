@@ -1,26 +1,42 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Sparkles,
   Loader2,
   X,
   ArrowLeftRight,
+  ChevronDown,
+  ChevronRight,
+  RotateCcw,
+  CopyCheck,
 } from 'lucide-react';
 import type {
   AspectRatioOption,
   DestinationType,
   FitMode,
+  ImageAdjustments,
   OutputFormat,
   ProcessingSettings,
   ResizePreset,
 } from '../types';
 
 import type { Translation } from '../lib/i18n';
-import { getFormatShortLabel, supportsTransparency } from '../lib/imageProcessor';
+import {
+  getAspectLabel,
+  getFormatShortLabel,
+  hasActiveAdjustments,
+  supportsTransparency,
+} from '../lib/imageProcessor';
 
 interface InspectorSidebarProps {
   t: Translation;
   settings: ProcessingSettings;
   onChange: (patch: Partial<ProcessingSettings>) => void;
+  adjustments: ImageAdjustments;
+  hasSelectedImage: boolean;
+  queueCount: number;
+  onChangeAdjustments: (patch: Partial<ImageAdjustments>) => void;
+  onResetAdjustments: () => void;
+  onApplyAdjustmentsToAll: () => void;
   destination: DestinationType;
   destinationSummary: string;
   onOpenDestinations: () => void;
@@ -30,11 +46,27 @@ interface InspectorSidebarProps {
   onCloseDrawer: () => void;
 }
 
-const BASE_ASPECT_OPTIONS: { id: AspectRatioOption; label: string }[] = [
-  { id: 'original', label: 'Original' },
-  { id: '1:1', label: '1:1' },
-  { id: 'custom', label: 'Custom' },
-];
+type SectionKey = 'aspect' | 'fit' | 'adjustments' | 'format' | 'destination';
+
+const ACCORDION_STORAGE_KEY = 'mopukuxc_accordion_v1';
+
+const DEFAULT_OPEN_SECTIONS: Record<SectionKey, boolean> = {
+  aspect: true,
+  fit: false,
+  adjustments: false,
+  format: true,
+  destination: true,
+};
+
+function loadOpenSections(): Record<SectionKey, boolean> {
+  try {
+    const raw = localStorage.getItem(ACCORDION_STORAGE_KEY);
+    if (!raw) return DEFAULT_OPEN_SECTIONS;
+    return { ...DEFAULT_OPEN_SECTIONS, ...JSON.parse(raw) };
+  } catch {
+    return DEFAULT_OPEN_SECTIONS;
+  }
+}
 
 const LANDSCAPE_ASPECT_OPTIONS: { id: AspectRatioOption; label: string }[] = [
   { id: '16:9', label: '16:9' },
@@ -71,15 +103,6 @@ const FORMAT_OPTIONS: { id: OutputFormat; label: string }[] = [
   { id: 'image/svg+xml', label: 'SVG' },
 ];
 
-const RESIZE_OPTIONS: { id: ResizePreset; label: string }[] = [
-  { id: 'original', label: 'Orig.' },
-  { id: '3840', label: '4K' },
-  { id: '1920', label: '1920' },
-  { id: '1280', label: '1280' },
-  { id: '1080', label: '1080' },
-  { id: 'custom', label: 'Custom' },
-];
-
 const ANCHOR_POINTS = [
   { x: 0, y: 0, label: 'Superior esquerdo' },
   { x: 0.5, y: 0, label: 'Superior centro' },
@@ -94,10 +117,74 @@ const ANCHOR_POINTS = [
 
 const SOLID_SWATCHES = ['#171a1e', '#000000', '#1f2937', '#334155', '#cbd5e1', '#ffffff'];
 
+interface AccordionSectionProps {
+  id: SectionKey;
+  title: string;
+  summary?: string;
+  summaryAccent?: boolean;
+  isOpen: boolean;
+  onToggle: (id: SectionKey) => void;
+  children: React.ReactNode;
+}
+
+const AccordionSection: React.FC<AccordionSectionProps> = ({
+  id,
+  title,
+  summary,
+  summaryAccent = false,
+  isOpen,
+  onToggle,
+  children,
+}) => {
+  return (
+    <section className="border-b border-[#2d323a]">
+      <button
+        type="button"
+        onClick={() => onToggle(id)}
+        aria-expanded={isOpen}
+        aria-controls={`inspector-sec-${id}`}
+        className="w-full px-3 py-2 flex items-center justify-between gap-2 text-left hover:bg-white/[0.03] transition-colors"
+      >
+        <span className="flex items-center gap-1.5 min-w-0">
+          {isOpen ? (
+            <ChevronDown className="w-3.5 h-3.5 text-slate-400 shrink-0" aria-hidden="true" />
+          ) : (
+            <ChevronRight className="w-3.5 h-3.5 text-slate-500 shrink-0" aria-hidden="true" />
+          )}
+          <span className="text-[11px] font-semibold text-slate-300 tracking-wide truncate">
+            {title}
+          </span>
+        </span>
+        {summary && (
+          <span
+            className={`text-[10px] font-mono tabular-nums truncate max-w-[92px] shrink-0 ${
+              summaryAccent ? 'text-[#4dd7ee]' : 'text-slate-500'
+            }`}
+            title={summary}
+          >
+            {summary}
+          </span>
+        )}
+      </button>
+      {isOpen && (
+        <div id={`inspector-sec-${id}`} className="px-3 pb-3 pt-1 space-y-2.5">
+          {children}
+        </div>
+      )}
+    </section>
+  );
+};
+
 export const InspectorSidebar: React.FC<InspectorSidebarProps> = ({
   t,
   settings,
   onChange,
+  adjustments,
+  hasSelectedImage,
+  queueCount,
+  onChangeAdjustments,
+  onResetAdjustments,
+  onApplyAdjustmentsToAll,
   destination,
   destinationSummary,
   onOpenDestinations,
@@ -106,6 +193,20 @@ export const InspectorSidebar: React.FC<InspectorSidebarProps> = ({
   onAnalyzeAi,
   onCloseDrawer,
 }) => {
+  const [openSections, setOpenSections] = useState<Record<SectionKey, boolean>>(loadOpenSections);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(ACCORDION_STORAGE_KEY, JSON.stringify(openSections));
+    } catch {
+      // Ignore storage errors
+    }
+  }, [openSections]);
+
+  const toggleSection = (key: SectionKey) => {
+    setOpenSections((prev) => ({ ...prev, [key]: !prev[key] }));
+  };
+
   const baseAspectOptions: { id: AspectRatioOption; label: string }[] = [
     { id: 'original', label: t.original },
     { id: '1:1', label: '1:1' },
@@ -120,6 +221,14 @@ export const InspectorSidebar: React.FC<InspectorSidebarProps> = ({
     solid: t.fitSolid,
   };
 
+  const fitShortLabels: Record<FitMode, string> = {
+    crop: t.fitCropShort,
+    mirror: t.fitMirrorShort,
+    blur: t.fitBlurShort,
+    'ai-gradient': t.fitAiGradientShort,
+    solid: t.fitSolidShort,
+  };
+
   const resizeOptions: { id: ResizePreset; label: string }[] = [
     { id: 'original', label: t.origShort },
     { id: '3840', label: '4K' },
@@ -128,6 +237,7 @@ export const InspectorSidebar: React.FC<InspectorSidebarProps> = ({
     { id: '1080', label: '1080' },
     { id: 'custom', label: t.custom },
   ];
+
   const handleSwapOrientation = () => {
     if (settings.aspectRatio === 'custom') {
       onChange({
@@ -153,6 +263,35 @@ export const InspectorSidebar: React.FC<InspectorSidebarProps> = ({
   const canSwap =
     settings.aspectRatio !== 'original' && settings.aspectRatio !== '1:1';
 
+  const isEdited = hasActiveAdjustments(adjustments);
+  const formatSummary = supportsTransparency(settings.format)
+    ? `${getFormatShortLabel(settings.format)}${settings.transparentBg ? ' · α' : ''}`
+    : `${getFormatShortLabel(settings.format)} · ${Math.round(settings.quality * 100)}%`;
+
+  const signedVal = (v: number) => (v > 0 ? `+${v}` : `${v}`);
+
+  const adjSliders: {
+    key: keyof ImageAdjustments;
+    label: string;
+    min: number;
+    max: number;
+    value: number;
+    isTemp?: boolean;
+  }[] = [
+    { key: 'sharpness', label: t.sharpness, min: 0, max: 100, value: adjustments.sharpness },
+    { key: 'contrast', label: t.contrast, min: -100, max: 100, value: adjustments.contrast },
+    { key: 'brightness', label: t.brightness, min: -100, max: 100, value: adjustments.brightness },
+    { key: 'saturation', label: t.saturation, min: -100, max: 100, value: adjustments.saturation },
+    {
+      key: 'temperature',
+      label: t.colorTemp,
+      min: -100,
+      max: 100,
+      value: adjustments.temperature,
+      isTemp: true,
+    },
+  ];
+
   return (
     <aside className="w-[248px] shrink-0 bg-[#1d2025] border-r border-[#2d323a] flex flex-col min-h-0 overflow-hidden">
       {/* Drawer Header matching NotepadLX */}
@@ -170,11 +309,20 @@ export const InspectorSidebar: React.FC<InspectorSidebarProps> = ({
         </button>
       </div>
 
-      <div className="flex-1 overflow-y-auto p-3 space-y-4">
-        {/* Aspect Ratio */}
-        <section className="space-y-2">
-          <div className="flex items-center justify-between">
-            <span className="text-[11px] font-medium text-slate-400">{t.aspectRatio}</span>
+      <div className="flex-1 overflow-y-auto">
+        {/* 1. Aspect Ratio */}
+        <AccordionSection
+          id="aspect"
+          title={t.aspectRatio}
+          summary={
+            (settings.zoom ?? 100) > 100
+              ? `${getAspectLabel(settings)} · ${settings.zoom}%`
+              : getAspectLabel(settings)
+          }
+          isOpen={openSections.aspect}
+          onToggle={toggleSection}
+        >
+          <div className="flex items-center justify-end">
             <button
               type="button"
               onClick={handleSwapOrientation}
@@ -365,13 +513,51 @@ export const InspectorSidebar: React.FC<InspectorSidebarProps> = ({
               </div>
             </div>
           )}
-        </section>
 
-        {/* Fit & Fill */}
-        <section className="pt-3 border-t border-[#2d323a]">
-          <div className="text-[11px] font-medium text-slate-400 mb-1.5">
-            {t.fitAndBg}
+          {/* Zoom inside output placeholder */}
+          <div className="pt-1">
+            <div className="flex items-center justify-between mb-1.5">
+              <label
+                htmlFor="zoom-range"
+                onDoubleClick={() => onChange({ zoom: 100 })}
+                className="text-[11px] text-slate-400 cursor-pointer select-none"
+                title={t.resetAdjustments}
+              >
+                {t.zoomLabel}
+              </label>
+              <span
+                className={`text-[11px] font-mono tabular-nums ${
+                  (settings.zoom ?? 100) > 100 ? 'text-[#4dd7ee]' : 'text-slate-200'
+                }`}
+              >
+                {settings.zoom ?? 100}%
+              </span>
+            </div>
+            <input
+              id="zoom-range"
+              type="range"
+              min={100}
+              max={300}
+              step={1}
+              value={settings.zoom ?? 100}
+              onChange={(e) => onChange({ zoom: Number(e.target.value) })}
+              className="w-full framelx-slider"
+            />
           </div>
+        </AccordionSection>
+
+        {/* 2. Fit & Background */}
+        <AccordionSection
+          id="fit"
+          title={t.fitAndBg}
+          summary={
+            settings.fitMode !== 'crop' && settings.edgeFadePercent > 0
+              ? `${fitShortLabels[settings.fitMode]} · ${settings.edgeFadePercent}%`
+              : fitShortLabels[settings.fitMode]
+          }
+          isOpen={openSections.fit}
+          onToggle={toggleSection}
+        >
           <div className="space-y-1">
             {FIT_ORDER.map((id) => {
               const active = settings.fitMode === id;
@@ -396,7 +582,7 @@ export const InspectorSidebar: React.FC<InspectorSidebarProps> = ({
             type="button"
             onClick={onAnalyzeAi}
             disabled={!canAnalyzeAi || isAnalyzingAi}
-            className="mt-2.5 w-full flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded text-[11.5px] font-semibold bg-[#00b8d4] hover:bg-[#22cbe6] text-[#0b121a] disabled:opacity-40 disabled:cursor-not-allowed transition-colors whitespace-nowrap"
+            className="w-full flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded text-[11.5px] font-semibold bg-[#00b8d4] hover:bg-[#22cbe6] text-[#0b121a] disabled:opacity-40 disabled:cursor-not-allowed transition-colors whitespace-nowrap"
           >
             {isAnalyzingAi ? (
               <>
@@ -411,8 +597,9 @@ export const InspectorSidebar: React.FC<InspectorSidebarProps> = ({
             )}
           </button>
 
-          {settings.fitMode === 'crop' && settings.aspectRatio !== 'original' && (
-            <div className="mt-3">
+          {((settings.fitMode === 'crop' && settings.aspectRatio !== 'original') ||
+            (settings.zoom ?? 100) > 100) && (
+            <div className="pt-1">
               <div className="flex items-center justify-between mb-1.5">
                 <span className="text-[11px] text-slate-400">{t.focalPoint}</span>
                 <span className="text-[10.5px] font-mono tabular-nums text-slate-400">
@@ -449,8 +636,40 @@ export const InspectorSidebar: React.FC<InspectorSidebarProps> = ({
             </div>
           )}
 
+          {settings.fitMode !== 'crop' && (
+            <div className="pt-1">
+              <div className="flex items-center justify-between mb-1.5">
+                <label
+                  htmlFor="edge-fade-range"
+                  onDoubleClick={() => onChange({ edgeFadePercent: 0 })}
+                  className="text-[11px] text-slate-400 cursor-pointer select-none"
+                  title={t.resetAdjustments}
+                >
+                  {t.edgeFadeLabel}
+                </label>
+                <span
+                  className={`text-[11px] font-mono tabular-nums ${
+                    settings.edgeFadePercent > 0 ? 'text-[#4dd7ee]' : 'text-slate-200'
+                  }`}
+                >
+                  {settings.edgeFadePercent}%
+                </span>
+              </div>
+              <input
+                id="edge-fade-range"
+                type="range"
+                min={0}
+                max={50}
+                step={1}
+                value={settings.edgeFadePercent ?? 0}
+                onChange={(e) => onChange({ edgeFadePercent: Number(e.target.value) })}
+                className="w-full framelx-slider"
+              />
+            </div>
+          )}
+
           {settings.fitMode === 'blur' && (
-            <div className="mt-3">
+            <div className="pt-1">
               <div className="flex items-center justify-between mb-1.5">
                 <label htmlFor="blur-range" className="text-[11px] text-slate-400">
                   {t.blurLabel}
@@ -473,7 +692,7 @@ export const InspectorSidebar: React.FC<InspectorSidebarProps> = ({
           )}
 
           {settings.fitMode === 'solid' && (
-            <div className="mt-3">
+            <div className="pt-1">
               <div className="flex items-center justify-between mb-1.5">
                 <span className="text-[11px] text-slate-400">{t.bgColor}</span>
                 <span className="text-[11px] font-mono text-slate-300">{settings.solidColor}</span>
@@ -509,31 +728,114 @@ export const InspectorSidebar: React.FC<InspectorSidebarProps> = ({
               </div>
             </div>
           )}
-        </section>
+        </AccordionSection>
 
-        {/* Format & Size */}
-        <section className="pt-3 border-t border-[#2d323a] space-y-3">
-          <div>
-            <div className="text-[11px] font-medium text-slate-400 mb-1.5">{t.format}</div>
-            <div className="grid grid-cols-4 gap-1 p-0.5 rounded bg-[#171a1e] border border-[#2d323a]">
-              {FORMAT_OPTIONS.map((opt) => {
-                const active = settings.format === opt.id;
-                return (
-                  <button
-                    key={opt.id}
-                    type="button"
-                    onClick={() => onChange({ format: opt.id })}
-                    className={`py-1.5 rounded-[3px] text-[10.5px] font-mono font-medium transition-colors ${
-                      active
-                        ? 'bg-[#00b8d4]/18 text-[#4dd7ee] border border-[#00b8d4]/45'
-                        : 'text-slate-400 border border-transparent hover:text-slate-200'
+        {/* 3. Per-image Adjustments (before Format & Quality) */}
+        <AccordionSection
+          id="adjustments"
+          title={t.imageAdjustments}
+          summary={isEdited ? t.editedBadge : t.defaultBadge}
+          summaryAccent={isEdited}
+          isOpen={openSections.adjustments}
+          onToggle={toggleSection}
+        >
+          {!hasSelectedImage && (
+            <p className="text-[10.5px] text-slate-500 leading-snug">
+              {t.selectImageToEdit}
+            </p>
+          )}
+
+          <div className={`space-y-2.5 ${!hasSelectedImage ? 'opacity-45 pointer-events-none' : ''}`}>
+            {adjSliders.map((item) => (
+              <div key={item.key}>
+                <div className="flex items-center justify-between mb-1">
+                  <label
+                    htmlFor={`adj-${item.key}`}
+                    onDoubleClick={() => onChangeAdjustments({ [item.key]: 0 })}
+                    className="text-[11px] text-slate-400 cursor-pointer select-none"
+                    title={t.resetAdjustments}
+                  >
+                    {item.label}
+                  </label>
+                  <span
+                    className={`text-[10.5px] font-mono tabular-nums ${
+                      item.value !== 0 ? 'text-[#4dd7ee]' : 'text-slate-300'
                     }`}
                   >
-                    {opt.label}
-                  </button>
-                );
-              })}
+                    {item.min < 0 ? signedVal(item.value) : `${item.value}%`}
+                  </span>
+                </div>
+                <input
+                  id={`adj-${item.key}`}
+                  type="range"
+                  min={item.min}
+                  max={item.max}
+                  step={1}
+                  value={item.value}
+                  disabled={!hasSelectedImage}
+                  onChange={(e) =>
+                    onChangeAdjustments({ [item.key]: Number(e.target.value) })
+                  }
+                  className={`w-full framelx-slider ${item.isTemp ? 'framelx-slider-temp' : ''}`}
+                />
+                {item.isTemp && (
+                  <div className="flex items-center justify-between mt-0.5 text-[9.5px] text-slate-500">
+                    <span>{t.coolTone}</span>
+                    <span>{t.warmTone}</span>
+                  </div>
+                )}
+              </div>
+            ))}
+
+            <div className="flex items-center gap-1.5 pt-1">
+              <button
+                type="button"
+                onClick={onResetAdjustments}
+                disabled={!hasSelectedImage || !isEdited}
+                className="flex-1 inline-flex items-center justify-center gap-1 px-2 py-1 rounded text-[10.5px] font-medium bg-[#171a1e] border border-[#2d323a] text-slate-300 hover:text-white hover:border-[#3f4752] disabled:opacity-35 disabled:cursor-not-allowed transition-colors whitespace-nowrap"
+              >
+                <RotateCcw className="w-3 h-3" aria-hidden="true" />
+                <span>{t.resetAdjustments}</span>
+              </button>
+              <button
+                type="button"
+                onClick={onApplyAdjustmentsToAll}
+                disabled={!hasSelectedImage || queueCount < 2}
+                className="flex-1 inline-flex items-center justify-center gap-1 px-2 py-1 rounded text-[10.5px] font-medium bg-[#171a1e] border border-[#2d323a] text-slate-300 hover:text-[#4dd7ee] hover:border-[#00b8d4]/45 disabled:opacity-35 disabled:cursor-not-allowed transition-colors whitespace-nowrap"
+              >
+                <CopyCheck className="w-3 h-3" aria-hidden="true" />
+                <span>{t.applyToAll}</span>
+              </button>
             </div>
+          </div>
+        </AccordionSection>
+
+        {/* 4. Format, Quality & Size */}
+        <AccordionSection
+          id="format"
+          title={t.format}
+          summary={formatSummary}
+          isOpen={openSections.format}
+          onToggle={toggleSection}
+        >
+          <div className="grid grid-cols-4 gap-1 p-0.5 rounded bg-[#171a1e] border border-[#2d323a]">
+            {FORMAT_OPTIONS.map((opt) => {
+              const active = settings.format === opt.id;
+              return (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => onChange({ format: opt.id })}
+                  className={`py-1.5 rounded-[3px] text-[10.5px] font-mono font-medium transition-colors ${
+                    active
+                      ? 'bg-[#00b8d4]/18 text-[#4dd7ee] border border-[#00b8d4]/45'
+                      : 'text-slate-400 border border-transparent hover:text-slate-200'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              );
+            })}
           </div>
 
           {supportsTransparency(settings.format) && (
@@ -592,7 +894,7 @@ export const InspectorSidebar: React.FC<InspectorSidebarProps> = ({
                           <label htmlFor="chroma-tol" className="text-[10.5px] text-slate-400">
                             {t.tolerance}
                           </label>
-                          <span className="text-[10.5px] font-mono tabular-nums text-slate-300">
+                          <span className="text-[10px] font-mono tabular-nums text-slate-300">
                             {settings.colorKeyTolerance}%
                           </span>
                         </div>
@@ -698,25 +1000,30 @@ export const InspectorSidebar: React.FC<InspectorSidebarProps> = ({
               className="w-full px-2.5 py-1.5 rounded bg-[#171a1e] border border-[#383e47] text-xs font-mono text-slate-200 focus:outline-none focus:border-[#00b8d4]"
             />
           </div>
-        </section>
+        </AccordionSection>
 
-        {/* Active Destination */}
-        <section className="pt-3 border-t border-[#2d323a]">
-          <div className="flex items-center justify-between mb-1">
-            <span className="text-[11px] font-medium text-slate-400">{t.activeDestination}</span>
+        {/* 5. Active Destination */}
+        <AccordionSection
+          id="destination"
+          title={t.activeDestination}
+          summary={openSections.destination ? undefined : destinationSummary}
+          isOpen={openSections.destination}
+          onToggle={toggleSection}
+        >
+          <div className="flex items-center justify-between gap-2">
+            <div className="text-[11.5px] text-slate-200 truncate" title={destinationSummary}>
+              {destinationSummary}
+            </div>
             <button
               type="button"
               onClick={onOpenDestinations}
-              className="text-[11px] text-[#00b8d4] hover:text-[#4dd7ee] transition-colors"
+              className="text-[11px] text-[#00b8d4] hover:text-[#4dd7ee] shrink-0 transition-colors"
             >
               {t.configure}
             </button>
           </div>
-          <div className="text-[11.5px] text-slate-200 truncate" title={destinationSummary}>
-            {destinationSummary}
-          </div>
 
-          <label className="mt-2.5 flex items-center gap-2 cursor-pointer select-none">
+          <label className="flex items-center gap-2 cursor-pointer select-none">
             <input
               type="checkbox"
               checked={settings.autoSaveOnDrop}
@@ -726,7 +1033,7 @@ export const InspectorSidebar: React.FC<InspectorSidebarProps> = ({
             />
             <span className="text-[11px] text-slate-400">{t.autoSaveOnDrop}</span>
           </label>
-        </section>
+        </AccordionSection>
       </div>
     </aside>
   );
