@@ -122,7 +122,7 @@ sudo apt install -y imagemagick curl nodejs libheif-examples libjxl-tools chromi
 To upgrade an existing installation:
 
 ```bash
-sudo apt install --reinstall ./mopukuxc_1.1.0_amd64.deb
+sudo apt install --reinstall ./mopukuxc_*_amd64.deb
 ```
 
 <p><br></p>
