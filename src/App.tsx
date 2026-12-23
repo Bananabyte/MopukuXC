@@ -353,8 +353,30 @@ export default function App() {
       ]);
       if (destination !== 'photos') setDestination('drive');
       showNotice('ok', 'Conta Google conectada com sucesso.');
-    } catch {
-      setDriveError('Conexão cancelada ou bloqueada. Permita pop-ups para entrar com o Google.');
+    } catch (err: unknown) {
+      const authErr = err as { code?: string; message?: string };
+      const code = authErr?.code || '';
+      const host = typeof window !== 'undefined' ? window.location.hostname : '';
+      let msg = 'Conexão cancelada ou bloqueada. Permita pop-ups para entrar com o Google.';
+      if (code === 'auth/unauthorized-domain') {
+        const portSuffix =
+          typeof window !== 'undefined' && window.location.port
+            ? `:${window.location.port}`
+            : '';
+        msg =
+          `Domínio não autorizado pelo Firebase (${host}). ` +
+          `Abra o app em http://localhost${portSuffix} ou adicione "${host}" em Firebase Console → Authentication → Settings → Authorized domains.`;
+      } else if (code === 'auth/popup-blocked') {
+        msg = 'Pop-up bloqueado pelo navegador. Permita pop-ups para esta janela e tente novamente.';
+      } else if (code === 'auth/popup-closed-by-user') {
+        msg = 'A janela de login do Google foi fechada antes de concluir a autorização.';
+      } else if (code === 'auth/network-request-failed') {
+        msg = 'Falha de rede ao conectar com o Google. Verifique sua conexão com a internet.';
+      } else if (code || authErr?.message) {
+        msg = `Erro ao conectar com o Google (${code || authErr.message}).`;
+      }
+      setDriveError(msg);
+      showNotice('error', msg);
     } finally {
       setIsLoggingInDrive(false);
     }

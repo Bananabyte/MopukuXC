@@ -112,7 +112,8 @@ jobs:
           PROFILE_DIR="$CONFIG_DIR/browser-profile"
           LOG_FILE="/tmp/mopukuxc.log"
           PORT="${MOPUKUXC_PORT:-3470}"
-          URL="http://127.0.0.1:${PORT}"
+          HEALTH_URL="http://127.0.0.1:${PORT}"
+          URL="http://localhost:${PORT}"
 
           mkdir -p "$CONFIG_DIR" "$PROFILE_DIR"
 
@@ -158,14 +159,14 @@ jobs:
           trap cleanup EXIT INT TERM
 
           # Inicia o servidor apenas se já não estiver rodando na porta
-          if ! curl -fsS "${URL}/api/health" >/dev/null 2>&1; then
+          if ! curl -fsS "${HEALTH_URL}/api/health" >/dev/null 2>&1; then
             NODE_ENV=production HOST="127.0.0.1" PORT="$PORT" "$NODE_BIN" "$APP_DIR/server.mjs" >"$LOG_FILE" 2>&1 &
             SERVER_PID=$!
             SERVER_OWNED=1
 
             SERVER_READY=0
             for _ in $(seq 1 60); do
-              if curl -fsS "${URL}/api/health" >/dev/null 2>&1; then
+              if curl -fsS "${HEALTH_URL}/api/health" >/dev/null 2>&1; then
                 SERVER_READY=1
                 break
               fi
@@ -182,8 +183,10 @@ jobs:
             fi
           fi
 
+          # Abre sempre em localhost (domínio autorizado por padrão no Firebase Auth em qualquer máquina).
           # Usa --user-data-dir dedicado para que Chrome/Chromium não entregue a janela
           # para outra instância e encerre o launcher antes da hora (o que derrubava o servidor).
+          # --disable-popup-blocking evita que o modo --app bloqueie o pop-up de login do Google.
           CHROME_FLAGS=(
             "--app=${URL}"
             "--user-data-dir=${PROFILE_DIR}"
@@ -191,14 +194,21 @@ jobs:
             "--window-size=1280,820"
             "--no-first-run"
             "--no-default-browser-check"
+            "--disable-popup-blocking"
           )
 
-          if command -v chromium >/dev/null 2>&1; then
+          if command -v google-chrome >/dev/null 2>&1; then
+            google-chrome "${CHROME_FLAGS[@]}"
+          elif command -v google-chrome-stable >/dev/null 2>&1; then
+            google-chrome-stable "${CHROME_FLAGS[@]}"
+          elif command -v brave-browser >/dev/null 2>&1; then
+            brave-browser "${CHROME_FLAGS[@]}"
+          elif command -v microsoft-edge >/dev/null 2>&1; then
+            microsoft-edge "${CHROME_FLAGS[@]}"
+          elif command -v chromium >/dev/null 2>&1; then
             chromium "${CHROME_FLAGS[@]}"
           elif command -v chromium-browser >/dev/null 2>&1; then
             chromium-browser "${CHROME_FLAGS[@]}"
-          elif command -v google-chrome >/dev/null 2>&1; then
-            google-chrome "${CHROME_FLAGS[@]}"
           else
             xdg-open "$URL" >/dev/null 2>&1 || true
             if [ "$SERVER_OWNED" -eq 1 ] && [ -n "$SERVER_PID" ]; then
