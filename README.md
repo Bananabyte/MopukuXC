@@ -26,10 +26,12 @@
 <p><br></p>
 <h1>Why Mopuku?</h1>
 <p>
-- **Mopuku is a word of Indigenous origin (from the Tupi / Nheengatu language family)** formed by the causative prefix mo- ("to make", "to render") and the root puku ("long", "extended").<br>
-- **In practice, the term takes on two main meanings depending on the linguistic context**:<br>
-  - Old Tupi / Conceptual construction: It means "to lengthen", "to extend", or "to make long" (to give something extension).
-  - Nheengatu (Amazonian General Language): In historical records of Indigenous vocabulary, the verb mopuku is also translated as "to take time" or "to prolong" in time.
+<b>Mopuku</b> is a word of Indigenous origin (from the Tupi / Nheengatu language family) formed by the causative prefix mo- ("to make", "to render") and the root puku ("long", "extended").<br>
+In practice, the term takes on two main meanings depending on the linguistic context:<br>
+<ul>
+  <li>Old Tupi / Conceptual construction: It means "to lengthen", "to extend", or "to make long" (to give something extension).</li>
+  <li>Nheengatu (Amazonian General Language): In historical records of Indigenous vocabulary, the verb mopuku is also translated as "to take time" or "to prolong" in time.</li>
+</ul>
 </p>
 
 
