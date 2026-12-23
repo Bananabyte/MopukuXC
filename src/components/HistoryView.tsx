@@ -49,6 +49,7 @@ export const HistoryView: React.FC<HistoryViewProps> = ({
     zip: 'ZIP',
     remote: 'FTP / SFTP',
     drive: 'Google Drive',
+    photos: t.destPhotosTitle,
   };
   const [search, setSearch] = useState('');
   const [formatFilter, setFormatFilter] = useState<'all' | OutputFormat>('all');
@@ -162,6 +163,7 @@ export const HistoryView: React.FC<HistoryViewProps> = ({
               <option value="zip">ZIP</option>
               <option value="remote">FTP / SFTP</option>
               <option value="drive">Google Drive</option>
+              <option value="photos">{t.destPhotosTitle}</option>
             </select>
           </div>
         )}

@@ -26,7 +26,7 @@ export type OutputFormat =
 
 export type ResizePreset = 'original' | '3840' | '1920' | '1280' | '1080' | 'custom';
 
-export type DestinationType = 'local-folder' | 'zip' | 'remote' | 'drive';
+export type DestinationType = 'local-folder' | 'zip' | 'remote' | 'drive' | 'photos';
 
 export type RemoteProtocol = 'sftp' | 'ftp' | 'ftps';
 
@@ -129,6 +129,13 @@ export interface HistoryRecord {
 export interface DriveFolder {
   id: string;
   name: string;
+}
+
+export interface PhotosAlbum {
+  id: string;
+  title: string;
+  productUrl?: string;
+  mediaItemsCount?: string;
 }
 
 export interface DriveFileSummary {

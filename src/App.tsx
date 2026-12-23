@@ -29,6 +29,7 @@ import type {
   HistoryRecord,
   ImageAdjustments,
   ImageFramingOverrides,
+  PhotosAlbum,
   ProcessingSettings,
   QueuedImage,
   RemoteProfile,
@@ -59,12 +60,16 @@ import {
 } from './lib/historyDb';
 import {
   createDriveFolder,
+  createPhotosAlbum,
   getAccessToken,
   googleSignIn,
   initAuth,
+  isPhotosFormatSupported,
   listDriveFolders,
+  listPhotosAlbums,
   logoutGoogle,
   uploadBlobToDrive,
+  uploadBlobToPhotos,
 } from './lib/firebaseAuth';
 import { MopukuIcon } from './components/MopukuLogo';
 import { InspectorSidebar } from './components/InspectorSidebar';
@@ -202,6 +207,13 @@ export default function App() {
   const [isLoggingInDrive, setIsLoggingInDrive] = useState(false);
   const [driveError, setDriveError] = useState<string | null>(null);
 
+  // Google Photos state (shares Google auth session with Drive)
+  const [photosAlbums, setPhotosAlbums] = useState<PhotosAlbum[]>([]);
+  const [selectedPhotosAlbumId, setSelectedPhotosAlbumId] = useState<string | null>(null);
+  const [isPhotosLoading, setIsPhotosLoading] = useState(false);
+  const [photosError, setPhotosError] = useState<string | null>(null);
+  const [photosForbidden, setPhotosForbidden] = useState(false);
+
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const dragCounterRef = useRef(0);
   const noticeTimerRef = useRef<number | null>(null);
@@ -279,28 +291,68 @@ export default function App() {
     }
   }, []);
 
+  const loadPhotosAlbums = useCallback(
+    async (accessToken: string) => {
+      setIsPhotosLoading(true);
+      setPhotosError(null);
+      setPhotosForbidden(false);
+      try {
+        const albums = await listPhotosAlbums(accessToken);
+        setPhotosAlbums(albums);
+      } catch (err: unknown) {
+        if (err instanceof Error && err.message === 'UNAUTHORIZED') {
+          setDriveUser(null);
+          setDriveFolders([]);
+          setPhotosAlbums([]);
+          setPhotosError('Sessão do Google expirada. Conecte novamente.');
+        } else if (err instanceof Error && err.message.startsWith('PHOTOS_FORBIDDEN')) {
+          const detail = err.message.replace(/^PHOTOS_FORBIDDEN:?\s*/, '').trim();
+          setPhotosForbidden(true);
+          setPhotosError(detail ? `${t.photosForbiddenError} (${detail})` : t.photosForbiddenError);
+        } else {
+          setPhotosError(
+            err instanceof Error && err.message
+              ? err.message
+              : 'Não foi possível carregar os álbuns do Google Fotos.'
+          );
+        }
+      } finally {
+        setIsPhotosLoading(false);
+      }
+    },
+    [t.photosForbiddenError]
+  );
+
   useEffect(() => {
     return initAuth(
       (user, token) => {
         setDriveUser(user);
         loadFolders(token);
+        loadPhotosAlbums(token);
       },
       () => {
         setDriveUser(null);
         setDriveFolders([]);
+        setPhotosAlbums([]);
+        setPhotosForbidden(false);
       }
     );
-  }, [loadFolders]);
+  }, [loadFolders, loadPhotosAlbums]);
 
   const handleDriveSignIn = async () => {
     setIsLoggingInDrive(true);
     setDriveError(null);
+    setPhotosError(null);
+    setPhotosForbidden(false);
     try {
       const result = await googleSignIn();
       setDriveUser(result.user);
-      await loadFolders(result.accessToken);
-      setDestination('drive');
-      showNotice('ok', 'Google Drive conectado com sucesso.');
+      await Promise.allSettled([
+        loadFolders(result.accessToken),
+        loadPhotosAlbums(result.accessToken),
+      ]);
+      if (destination !== 'photos') setDestination('drive');
+      showNotice('ok', 'Conta Google conectada com sucesso.');
     } catch {
       setDriveError('Conexão cancelada ou bloqueada. Permita pop-ups para entrar com o Google.');
     } finally {
@@ -313,7 +365,11 @@ export default function App() {
     setDriveUser(null);
     setDriveFolders([]);
     setSelectedDriveFolderId(null);
-    if (destination === 'drive') setDestination('zip');
+    setPhotosAlbums([]);
+    setSelectedPhotosAlbumId(null);
+    setPhotosError(null);
+    setPhotosForbidden(false);
+    if (destination === 'drive' || destination === 'photos') setDestination('zip');
     showNotice('info', 'Conta Google desconectada.');
   };
 
@@ -342,6 +398,47 @@ export default function App() {
       showNotice('ok', `Pasta "${folder.name}" criada no Google Drive.`);
     } catch {
       setDriveError('Não foi possível criar a pasta no Google Drive.');
+    }
+  };
+
+  const handleRefreshPhotosAlbums = async () => {
+    const token = getAccessToken();
+    if (!token) {
+      setDriveUser(null);
+      setPhotosError('Sessão expirada. Entre novamente com o Google.');
+      return;
+    }
+    await loadPhotosAlbums(token);
+  };
+
+  const handleCreatePhotosAlbum = async (title: string) => {
+    const token = getAccessToken();
+    if (!token) {
+      setPhotosError('Sessão expirada. Entre novamente com o Google.');
+      return;
+    }
+    setPhotosError(null);
+    setPhotosForbidden(false);
+    try {
+      const album = await createPhotosAlbum(token, title);
+      setPhotosAlbums((prev) =>
+        [...prev, album].sort((a, b) => a.title.localeCompare(b.title))
+      );
+      setSelectedPhotosAlbumId(album.id);
+      setDestination('photos');
+      showNotice('ok', `Álbum "${album.title}" criado no Google Fotos.`);
+    } catch (err: unknown) {
+      if (err instanceof Error && err.message.startsWith('PHOTOS_FORBIDDEN')) {
+        const detail = err.message.replace(/^PHOTOS_FORBIDDEN:?\s*/, '').trim();
+        setPhotosForbidden(true);
+        setPhotosError(detail ? `${t.photosForbiddenError} (${detail})` : t.photosForbiddenError);
+      } else {
+        setPhotosError(
+          err instanceof Error && err.message
+            ? err.message
+            : 'Não foi possível criar o álbum no Google Fotos.'
+        );
+      }
     }
   };
 
@@ -498,11 +595,26 @@ export default function App() {
         const folder = driveFolders.find((f) => f.id === selectedDriveFolderId);
         return folder ? `Drive · ${folder.name}` : `Drive · ${t.driveRoot}`;
       }
+      case 'photos': {
+        if (!driveUser) return t.destPhotosTitle;
+        const album = photosAlbums.find((a) => a.id === selectedPhotosAlbumId);
+        return album ? `Fotos · ${album.title}` : `Fotos · ${t.photosLibraryRoot}`;
+      }
       case 'zip':
       default:
         return t.destZip;
     }
-  }, [destination, localFolderName, remoteProfile, driveUser, driveFolders, selectedDriveFolderId, t]);
+  }, [
+    destination,
+    localFolderName,
+    remoteProfile,
+    driveUser,
+    driveFolders,
+    selectedDriveFolderId,
+    photosAlbums,
+    selectedPhotosAlbumId,
+    t,
+  ]);
 
   const exportSingleItem = useCallback(
     async (
@@ -559,6 +671,32 @@ export default function App() {
           const token = getAccessToken();
           if (!token) throw new Error('Conecte o Google Drive primeiro.');
           await uploadBlobToDrive(token, result.blob, outputFilename, selectedDriveFolderId);
+        } else if (destination === 'photos') {
+          if (!isPhotosFormatSupported(settings.format)) {
+            throw new Error(t.photosNoticeUnsupportedExport);
+          }
+          const token = getAccessToken();
+          if (!token) throw new Error(t.photosNoticeNeedReconnect);
+          try {
+            await uploadBlobToPhotos(
+              token,
+              result.blob,
+              outputFilename,
+              selectedPhotosAlbumId
+            );
+          } catch (err: unknown) {
+            if (err instanceof Error && err.message.startsWith('PHOTOS_FORBIDDEN')) {
+              const detail = err.message.replace(/^PHOTOS_FORBIDDEN:?\s*/, '').trim();
+              const fullMsg = detail ? `${t.photosForbiddenError} (${detail})` : t.photosForbiddenError;
+              setPhotosForbidden(true);
+              setPhotosError(fullMsg);
+              throw new Error(fullMsg);
+            }
+            if (err instanceof Error && err.message === 'PHOTOS_UNSUPPORTED_FORMAT') {
+              throw new Error(t.photosNoticeUnsupportedExport);
+            }
+            throw err;
+          }
         } else if (zipCollector) {
           zipCollector.file(outputFilename, result.blob);
         }
@@ -627,7 +765,11 @@ export default function App() {
       remoteProfile,
       remotePassword,
       selectedDriveFolderId,
+      selectedPhotosAlbumId,
       destinationSummary,
+      t.photosForbiddenError,
+      t.photosNoticeNeedReconnect,
+      t.photosNoticeUnsupportedExport,
     ]
   );
 
@@ -740,17 +882,32 @@ export default function App() {
       showNotice('info', 'Conecte sua conta Google Drive antes de exportar.');
       return;
     }
+    if (destination === 'photos') {
+      if (!isPhotosFormatSupported(settings.format)) {
+        showNotice('error', t.photosNoticeUnsupportedExport);
+        return;
+      }
+      if (!getAccessToken()) {
+        setView('destinations');
+        showNotice('info', t.photosNoticeNeedReconnect);
+        return;
+      }
+    }
 
     setIsExporting(true);
     const useZip = destination === 'zip';
     const zip = useZip ? new JSZip() : undefined;
     let okCount = 0;
     let errCount = 0;
+    let firstError: string | undefined;
 
     for (const item of queue) {
       const res = await exportSingleItem(item, zip);
       if (res.ok) okCount++;
-      else errCount++;
+      else {
+        errCount++;
+        if (!firstError && res.error) firstError = res.error;
+      }
     }
 
     if (zip && okCount > 0) {
@@ -773,7 +930,12 @@ export default function App() {
         `${okCount} ${okCount === 1 ? t.noticeExportedOne : t.noticeExportedMany}`
       );
     } else {
-      showNotice('error', `${okCount} / ${errCount} (${t.error})`);
+      showNotice(
+        'error',
+        firstError
+          ? `${okCount} / ${errCount} (${t.error}): ${firstError}`
+          : `${okCount} / ${errCount} (${t.error})`
+      );
     }
   };
 
@@ -1309,6 +1471,10 @@ export default function App() {
             selectedDriveFolderId={selectedDriveFolderId}
             onSelectDriveFolder={setSelectedDriveFolderId}
             onDriveSignIn={handleDriveSignIn}
+            photosAlbums={photosAlbums}
+            selectedPhotosAlbumId={selectedPhotosAlbumId}
+            onSelectPhotosAlbum={setSelectedPhotosAlbumId}
+            outputFormat={settings.format}
             onOpenFullDestinations={() => setView('destinations')}
             onCloseDrawer={() => setDrawer(null)}
           />
@@ -1554,6 +1720,15 @@ export default function App() {
                 onRefreshDriveFolders={handleRefreshDriveFolders}
                 onSelectDriveFolder={setSelectedDriveFolderId}
                 onCreateDriveFolder={handleCreateDriveFolder}
+                outputFormat={settings.format}
+                photosAlbums={photosAlbums}
+                selectedPhotosAlbumId={selectedPhotosAlbumId}
+                isPhotosLoading={isPhotosLoading}
+                photosError={photosError}
+                photosForbidden={photosForbidden}
+                onRefreshPhotosAlbums={handleRefreshPhotosAlbums}
+                onSelectPhotosAlbum={setSelectedPhotosAlbumId}
+                onCreatePhotosAlbum={handleCreatePhotosAlbum}
               />
             )}
 

@@ -7,20 +7,23 @@ import {
   User,
 } from 'firebase/auth';
 import firebaseConfig from '../../firebase-applet-config.json';
-import type { DriveFolder } from '../types';
+import type { DriveFolder, PhotosAlbum } from '../types';
 
 const app = getApps().length ? getApps()[0] : initializeApp(firebaseConfig);
 const auth = getAuth(app);
 
-const DRIVE_SCOPES = [
+const GOOGLE_SCOPES = [
   'https://www.googleapis.com/auth/drive.file',
   'https://www.googleapis.com/auth/drive.metadata.readonly',
+  'https://www.googleapis.com/auth/photoslibrary.appendonly',
+  'https://www.googleapis.com/auth/photoslibrary.readonly.appcreateddata',
 ];
 
 const provider = new GoogleAuthProvider();
-for (const scope of DRIVE_SCOPES) {
+for (const scope of GOOGLE_SCOPES) {
   provider.addScope(scope);
 }
+provider.setCustomParameters({ prompt: 'consent' });
 
 let isSigningIn = false;
 // Access token is strictly held in memory (never localStorage or sessionStorage).
@@ -51,7 +54,7 @@ export const googleSignIn = async (): Promise<{ user: User; accessToken: string 
     const result = await signInWithPopup(auth, provider);
     const credential = GoogleAuthProvider.credentialFromResult(result);
     if (!credential?.accessToken) {
-      throw new Error('Não foi possível obter o token de acesso do Google Drive.');
+      throw new Error('Não foi possível obter o token de acesso do Google.');
     }
     cachedAccessToken = credential.accessToken;
     return { user: result.user, accessToken: cachedAccessToken };
@@ -157,4 +160,123 @@ export async function uploadBlobToDrive(
     throw new Error('Falha ao enviar imagem para o Google Drive.');
   }
   return (await res.json()) as { id: string; name: string };
+}
+
+export function isPhotosFormatSupported(mime: string): boolean {
+  const normalized = mime.toLowerCase();
+  return normalized !== 'image/svg+xml' && normalized !== 'image/jxl';
+}
+
+async function blobToBase64Local(blob: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onloadend = () => {
+      const result = typeof reader.result === 'string' ? reader.result : '';
+      const base64 = result.includes(',') ? result.split(',')[1] : result;
+      resolve(base64);
+    };
+    reader.onerror = () => reject(new Error('Falha ao ler os dados da imagem.'));
+    reader.readAsDataURL(blob);
+  });
+}
+
+async function readProxyError(res: Response, fallback: string): Promise<string> {
+  try {
+    const data = await res.json();
+    if (typeof data?.error === 'string' && data.error.trim()) {
+      return data.error.trim();
+    }
+  } catch {
+    // ignore JSON parse error
+  }
+  return fallback;
+}
+
+export async function listPhotosAlbums(accessToken: string): Promise<PhotosAlbum[]> {
+  const res = await fetch('/api/photos/albums', {
+    headers: { Authorization: `Bearer ${accessToken}` },
+  });
+  if (res.status === 401) {
+    cachedAccessToken = null;
+    throw new Error('UNAUTHORIZED');
+  }
+  if (res.status === 403) {
+    const detail = await readProxyError(res, '');
+    throw new Error(detail ? `PHOTOS_FORBIDDEN: ${detail}` : 'PHOTOS_FORBIDDEN');
+  }
+  if (!res.ok) {
+    const detail = await readProxyError(res, 'Não foi possível listar álbuns do Google Fotos.');
+    throw new Error(detail);
+  }
+  const data = await res.json();
+  return Array.isArray(data.albums) ? (data.albums as PhotosAlbum[]) : [];
+}
+
+export async function createPhotosAlbum(
+  accessToken: string,
+  title: string
+): Promise<PhotosAlbum> {
+  const cleanTitle = title.trim().slice(0, 120) || 'MopukuXC Exports';
+  const res = await fetch('/api/photos/albums', {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${accessToken}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({ title: cleanTitle }),
+  });
+  if (res.status === 401) {
+    cachedAccessToken = null;
+    throw new Error('UNAUTHORIZED');
+  }
+  if (res.status === 403) {
+    const detail = await readProxyError(res, '');
+    throw new Error(detail ? `PHOTOS_FORBIDDEN: ${detail}` : 'PHOTOS_FORBIDDEN');
+  }
+  if (!res.ok) {
+    const detail = await readProxyError(res, 'Falha ao criar álbum no Google Fotos.');
+    throw new Error(detail);
+  }
+  return (await res.json()) as PhotosAlbum;
+}
+
+export async function uploadBlobToPhotos(
+  accessToken: string,
+  blob: Blob,
+  filename: string,
+  albumId?: string | null
+): Promise<{ id: string; filename: string }> {
+  const mimeType = blob.type || 'image/webp';
+  if (!isPhotosFormatSupported(mimeType)) {
+    throw new Error('PHOTOS_UNSUPPORTED_FORMAT');
+  }
+
+  const imageBase64 = await blobToBase64Local(blob);
+  const res = await fetch('/api/photos/upload', {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${accessToken}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({
+      imageBase64,
+      mimeType,
+      filename,
+      albumId: albumId || undefined,
+    }),
+  });
+
+  if (res.status === 401) {
+    cachedAccessToken = null;
+    throw new Error('UNAUTHORIZED');
+  }
+  if (res.status === 403) {
+    const detail = await readProxyError(res, '');
+    throw new Error(detail ? `PHOTOS_FORBIDDEN: ${detail}` : 'PHOTOS_FORBIDDEN');
+  }
+  if (!res.ok) {
+    const detail = await readProxyError(res, 'Falha ao enviar imagem para o Google Fotos.');
+    throw new Error(detail);
+  }
+  return (await res.json()) as { id: string; filename: string };
 }

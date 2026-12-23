@@ -8,9 +8,18 @@ import {
   CheckCircle2,
   AlertCircle,
   HardDrive,
+  Image as ImageIcon,
 } from 'lucide-react';
 import type { User } from 'firebase/auth';
-import type { DestinationType, DriveFolder, RemoteProfile, RemoteProtocol } from '../types';
+import type {
+  DestinationType,
+  DriveFolder,
+  OutputFormat,
+  PhotosAlbum,
+  RemoteProfile,
+  RemoteProtocol,
+} from '../types';
+import { isPhotosFormatSupported } from '../lib/firebaseAuth';
 
 import type { Translation } from '../lib/i18n';
 
@@ -30,6 +39,10 @@ interface RemoteDrawerProps {
   selectedDriveFolderId: string | null;
   onSelectDriveFolder: (id: string | null) => void;
   onDriveSignIn: () => void;
+  photosAlbums: PhotosAlbum[];
+  selectedPhotosAlbumId: string | null;
+  onSelectPhotosAlbum: (id: string | null) => void;
+  outputFormat: OutputFormat;
   onOpenFullDestinations: () => void;
   onCloseDrawer: () => void;
 }
@@ -50,6 +63,10 @@ export const RemoteDrawer: React.FC<RemoteDrawerProps> = ({
   selectedDriveFolderId,
   onSelectDriveFolder,
   onDriveSignIn,
+  photosAlbums,
+  selectedPhotosAlbumId,
+  onSelectPhotosAlbum,
+  outputFormat,
   onOpenFullDestinations,
   onCloseDrawer,
 }) => {
@@ -286,6 +303,69 @@ export const RemoteDrawer: React.FC<RemoteDrawerProps> = ({
                 }`}
               >
                 {destination === 'drive' ? t.driveActive : t.useGoogleDrive}
+              </button>
+            </div>
+          )}
+        </div>
+
+        {/* Google Photos quick block */}
+        <div className="pt-3 border-t border-[#2d323a] space-y-2">
+          <div className="flex items-center justify-between">
+            <span className="text-[11px] font-medium text-slate-300 inline-flex items-center gap-1.5">
+              <ImageIcon className="w-3.5 h-3.5 text-[#00b8d4]" aria-hidden="true" />
+              {t.destPhotosTitle}
+            </span>
+            <button
+              type="button"
+              onClick={onOpenFullDestinations}
+              className="text-[10.5px] text-[#00b8d4] hover:text-[#4dd7ee]"
+            >
+              {t.openBtn}
+            </button>
+          </div>
+
+          {!isPhotosFormatSupported(outputFormat) && (
+            <p className="text-[10.5px] text-amber-300/90 leading-snug">
+              {t.photosFormatWarning}
+            </p>
+          )}
+
+          {!driveUser ? (
+            <button
+              type="button"
+              onClick={onDriveSignIn}
+              className="w-full py-1.5 px-2.5 rounded text-[11.5px] font-medium bg-[#171a1e] hover:bg-[#272c34] text-slate-200 border border-[#383e47] transition-colors"
+            >
+              {t.connectGoogleAccount}
+            </button>
+          ) : (
+            <div className="space-y-1.5">
+              <select
+                value={selectedPhotosAlbumId ?? ''}
+                onChange={(e) => {
+                  onSelectPhotosAlbum(e.target.value || null);
+                  onSelectDestination('photos');
+                }}
+                aria-label={t.photosAlbumLabel}
+                className="w-full px-2 py-1.5 rounded bg-[#171a1e] border border-[#383e47] text-[11.5px] text-white focus:outline-none focus:border-[#00b8d4]"
+              >
+                <option value="">{t.photosLibraryRoot}</option>
+                {photosAlbums.map((album) => (
+                  <option key={album.id} value={album.id}>
+                    {album.title}
+                  </option>
+                ))}
+              </select>
+              <button
+                type="button"
+                onClick={() => onSelectDestination('photos')}
+                className={`w-full py-1.5 rounded text-[11px] font-semibold border transition-colors ${
+                  destination === 'photos'
+                    ? 'bg-[#00b8d4]/15 border-[#00b8d4]/50 text-[#4dd7ee]'
+                    : 'bg-[#171a1e] border-[#383e47] text-slate-300 hover:text-white'
+                }`}
+              >
+                {destination === 'photos' ? t.photosActive : t.useGooglePhotos}
               </button>
             </div>
           )}

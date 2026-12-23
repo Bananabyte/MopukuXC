@@ -619,6 +619,203 @@ app.post('/api/remote/upload', async (req: Request, res: Response) => {
   }
 });
 
+// Helper: extract Bearer access token (never logged or persisted)
+function extractBearerToken(req: Request): string | null {
+  const authHeader = req.headers.authorization;
+  if (!authHeader || typeof authHeader !== 'string') return null;
+  const match = authHeader.match(/^Bearer\s+([^\s]+)$/i);
+  return match ? match[1] : null;
+}
+
+async function parseGoogleErrorMessage(res: globalThis.Response, fallback: string): Promise<string> {
+  try {
+    const raw = await res.text();
+    if (!raw) return fallback;
+    try {
+      const parsed = JSON.parse(raw);
+      const msg = parsed?.error?.message || parsed?.error_description || parsed?.message;
+      if (typeof msg === 'string' && msg.trim()) return msg.trim().slice(0, 600);
+    } catch {
+      return raw.trim().slice(0, 600);
+    }
+  } catch {
+    // ignore read error
+  }
+  return fallback;
+}
+
+// Proxy: list app-created Google Photos albums (avoids browser CORS)
+app.get('/api/photos/albums', async (req: Request, res: Response) => {
+  const token = extractBearerToken(req);
+  if (!token) {
+    res.status(401).json({ error: 'Token de acesso do Google ausente.' });
+    return;
+  }
+
+  try {
+    const googleRes = await fetch('https://photoslibrary.googleapis.com/v1/albums?pageSize=50', {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    if (!googleRes.ok) {
+      const message = await parseGoogleErrorMessage(
+        googleRes,
+        'Não foi possível listar álbuns do Google Fotos.'
+      );
+      res.status(googleRes.status).json({ error: message });
+      return;
+    }
+    const data = await googleRes.json();
+    res.json({ albums: Array.isArray(data.albums) ? data.albums : [] });
+  } catch {
+    res.status(502).json({ error: 'Erro ao comunicar com a API do Google Fotos.' });
+  }
+});
+
+// Proxy: create a Google Photos album (avoids browser CORS)
+app.post('/api/photos/albums', async (req: Request, res: Response) => {
+  const token = extractBearerToken(req);
+  if (!token) {
+    res.status(401).json({ error: 'Token de acesso do Google ausente.' });
+    return;
+  }
+
+  const rawTitle = String(req.body?.title ?? '').trim().slice(0, 120) || 'MopukuXC Exports';
+  try {
+    const googleRes = await fetch('https://photoslibrary.googleapis.com/v1/albums', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${token}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ album: { title: rawTitle } }),
+    });
+    if (!googleRes.ok) {
+      const message = await parseGoogleErrorMessage(
+        googleRes,
+        'Falha ao criar álbum no Google Fotos.'
+      );
+      res.status(googleRes.status).json({ error: message });
+      return;
+    }
+    const album = await googleRes.json();
+    res.json(album);
+  } catch {
+    res.status(502).json({ error: 'Erro ao comunicar com a API do Google Fotos.' });
+  }
+});
+
+// Proxy: 2-step upload to Google Photos Library API (avoids browser CORS)
+app.post('/api/photos/upload', async (req: Request, res: Response) => {
+  const token = extractBearerToken(req);
+  if (!token) {
+    res.status(401).json({ error: 'Token de acesso do Google ausente.' });
+    return;
+  }
+
+  const { imageBase64, mimeType: rawMime, filename: rawFilename, albumId } = req.body ?? {};
+  if (!imageBase64 || typeof imageBase64 !== 'string') {
+    res.status(400).json({ error: 'Dados da imagem ausentes para upload.' });
+    return;
+  }
+
+  const mimeType = String(rawMime || 'image/webp').toLowerCase();
+  if (mimeType === 'image/svg+xml' || mimeType === 'image/jxl' || !ALLOWED_IMAGE_MIMES.has(mimeType)) {
+    res.status(400).json({ error: 'Formato não aceito pelo Google Fotos (SVG e JXL não são suportados).' });
+    return;
+  }
+
+  const filename = sanitizeFilename(rawFilename);
+  const cleanBase64 = imageBase64.includes(',') ? imageBase64.split(',')[1] : imageBase64;
+  const fileBuffer = Buffer.from(cleanBase64, 'base64');
+  if (!fileBuffer.length || fileBuffer.length > 20 * 1024 * 1024) {
+    res.status(400).json({ error: 'Tamanho de arquivo inválido (máx. 20 MB por imagem).' });
+    return;
+  }
+
+  try {
+    // Step 1: upload raw image bytes to obtain an uploadToken
+    const uploadRes = await fetch('https://photoslibrary.googleapis.com/v1/uploads', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${token}`,
+        'Content-Type': 'application/octet-stream',
+        'X-Goog-Upload-Content-Type': mimeType,
+        'X-Goog-Upload-Protocol': 'raw',
+        'X-Goog-Upload-File-Name': encodeURIComponent(filename),
+      },
+      body: fileBuffer,
+    });
+
+    if (!uploadRes.ok) {
+      const message = await parseGoogleErrorMessage(
+        uploadRes,
+        'Falha ao enviar os bytes da imagem para o Google Fotos.'
+      );
+      res.status(uploadRes.status).json({ error: message });
+      return;
+    }
+
+    const uploadToken = (await uploadRes.text()).trim();
+    if (!uploadToken) {
+      res.status(502).json({ error: 'Google Fotos não retornou o token de upload.' });
+      return;
+    }
+
+    // Step 2: create the media item in Google Photos
+    const payload: Record<string, unknown> = {
+      newMediaItems: [
+        {
+          description: filename,
+          simpleMediaItem: {
+            fileName: filename,
+            uploadToken,
+          },
+        },
+      ],
+    };
+    if (typeof albumId === 'string' && albumId.trim()) {
+      payload.albumId = albumId.trim();
+    }
+
+    const createRes = await fetch('https://photoslibrary.googleapis.com/v1/mediaItems:batchCreate', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${token}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify(payload),
+    });
+
+    if (!createRes.ok) {
+      const message = await parseGoogleErrorMessage(
+        createRes,
+        'Falha ao registrar a imagem no Google Fotos.'
+      );
+      res.status(createRes.status).json({ error: message });
+      return;
+    }
+
+    const data = await createRes.json();
+    const itemResult = Array.isArray(data.newMediaItemResults)
+      ? data.newMediaItemResults[0]
+      : undefined;
+    const statusCode = itemResult?.status?.code;
+    if (typeof statusCode === 'number' && statusCode !== 0) {
+      res.status(400).json({
+        error: itemResult?.status?.message || 'Google Fotos recusou esta imagem.',
+      });
+      return;
+    }
+
+    res.json({
+      id: itemResult?.mediaItem?.id || filename,
+      filename: itemResult?.mediaItem?.filename || filename,
+    });
+  } catch {
+    res.status(502).json({ error: 'Erro ao comunicar com a API do Google Fotos.' });
+  }
+});
+
 async function startServer() {
   const httpServer = http.createServer(app);
   let viteServer: { close: () => Promise<void> } | null = null;
