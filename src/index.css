@@ -112,58 +112,6 @@ input[type="range"].framelx-slider.framelx-slider-temp {
   background-position: 0 0, 0 8px, 8px -8px, -8px 0;
 }
 
-/* Official-style Google Sign-In button */
-.gsi-material-button {
-  -webkit-user-select: none;
-  user-select: none;
-  appearance: none;
-  background-color: #131314;
-  background-image: none;
-  border: 1px solid #6b7280;
-  border-radius: 6px;
-  box-sizing: border-box;
-  color: #e3e3e3;
-  cursor: pointer;
-  font-family: var(--font-sans);
-  font-size: 12.5px;
-  font-weight: 600;
-  height: 36px;
-  letter-spacing: 0.015em;
-  outline: none;
-  overflow: hidden;
-  padding: 0 12px;
-  position: relative;
-  text-align: center;
-  transition: background-color 160ms ease, border-color 160ms ease;
-  white-space: nowrap;
-}
-
-.gsi-material-button:hover:not(:disabled) {
-  background-color: #1f2226;
-  border-color: #9ca3af;
-}
-
-.gsi-material-button:disabled {
-  cursor: not-allowed;
-  opacity: 0.55;
-}
-
-.gsi-material-button .gsi-material-button-content-wrapper {
-  align-items: center;
-  display: flex;
-  flex-direction: row;
-  flex-wrap: nowrap;
-  height: 100%;
-  justify-content: center;
-  gap: 8px;
-}
-
-.gsi-material-button .gsi-material-button-icon {
-  height: 16px;
-  width: 16px;
-  min-width: 16px;
-}
-
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
     animation-duration: 0.01ms !important;

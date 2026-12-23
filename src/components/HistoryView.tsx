@@ -44,12 +44,11 @@ export const HistoryView: React.FC<HistoryViewProps> = ({
     solid: t.fitSolid,
   };
 
-  const destLabels: Record<DestinationType, string> = {
+  const destLabels: Record<string, string> = {
     'local-folder': t.folderShort,
     zip: 'ZIP',
     remote: 'FTP / SFTP',
-    drive: 'Google Drive',
-    photos: t.destPhotosTitle,
+    koofr: 'Koofr',
   };
   const [search, setSearch] = useState('');
   const [formatFilter, setFormatFilter] = useState<'all' | OutputFormat>('all');
@@ -162,8 +161,7 @@ export const HistoryView: React.FC<HistoryViewProps> = ({
               <option value="local-folder">{t.folderShort}</option>
               <option value="zip">ZIP</option>
               <option value="remote">FTP / SFTP</option>
-              <option value="drive">Google Drive</option>
-              <option value="photos">{t.destPhotosTitle}</option>
+              <option value="koofr">Koofr</option>
             </select>
           </div>
         )}
@@ -232,7 +230,7 @@ export const HistoryView: React.FC<HistoryViewProps> = ({
 
                   <div className="text-xs text-slate-400">
                     {item.aspectRatio === 'original' ? t.original : item.aspectRatio} ·{' '}
-                    {fitLabels[item.fitMode]} · {destLabels[item.destination]}
+                    {fitLabels[item.fitMode]} · {destLabels[item.destination] || item.destinationLabel || item.destination}
                   </div>
 
                   <div className="mt-auto pt-2 border-t border-white/[0.06] flex items-center justify-between gap-2 text-[11px] text-slate-400">

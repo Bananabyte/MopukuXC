@@ -26,7 +26,7 @@ export type OutputFormat =
 
 export type ResizePreset = 'original' | '3840' | '1920' | '1280' | '1080' | 'custom';
 
-export type DestinationType = 'local-folder' | 'zip' | 'remote' | 'drive' | 'photos';
+export type DestinationType = 'local-folder' | 'zip' | 'remote' | 'koofr';
 
 export type RemoteProtocol = 'sftp' | 'ftp' | 'ftps';
 
@@ -105,6 +105,18 @@ export interface RemoteProfile {
   remoteDir: string;
 }
 
+export interface KoofrProfile {
+  email: string;
+  folder: string;
+}
+
+export interface KoofrPhotoItem {
+  name: string;
+  size: number;
+  mime: string;
+  lastmod: string;
+}
+
 export interface HistoryRecord {
   id: string;
   filename: string;
@@ -124,31 +136,6 @@ export interface HistoryRecord {
   timestamp: number;
   status: 'saved' | 'error';
   errorMessage?: string;
-}
-
-export interface DriveFolder {
-  id: string;
-  name: string;
-}
-
-export interface PhotosAlbum {
-  id: string;
-  title: string;
-  productUrl?: string;
-  mediaItemsCount?: string;
-}
-
-export interface GoogleAccountInfo {
-  email: string | null;
-  displayName: string | null;
-  mode: 'firebase' | 'custom';
-}
-
-export interface DriveFileSummary {
-  id: string;
-  name: string;
-  mimeType: string;
-  modifiedTime?: string;
 }
 
 export type AppView = 'batch' | 'history' | 'destinations' | 'linux';

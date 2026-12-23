@@ -24,12 +24,10 @@ import type {
   AppView,
   AspectRatioOption,
   DestinationType,
-  DriveFolder,
-  GoogleAccountInfo,
   HistoryRecord,
   ImageAdjustments,
   ImageFramingOverrides,
-  PhotosAlbum,
+  KoofrProfile,
   ProcessingSettings,
   QueuedImage,
   RemoteProfile,
@@ -58,23 +56,6 @@ import {
   deleteHistoryRecord,
   getAllHistory,
 } from './lib/historyDb';
-import {
-  clearCustomGoogleClientId,
-  createDriveFolder,
-  createPhotosAlbum,
-  customGoogleSignIn,
-  getAccessToken,
-  getCustomGoogleClientId,
-  googleSignIn,
-  initAuth,
-  isPhotosFormatSupported,
-  listDriveFolders,
-  listPhotosAlbums,
-  logoutGoogle,
-  saveCustomGoogleClientId,
-  uploadBlobToDrive,
-  uploadBlobToPhotos,
-} from './lib/firebaseAuth';
 import { MopukuIcon } from './components/MopukuLogo';
 import { InspectorSidebar } from './components/InspectorSidebar';
 import { RemoteDrawer } from './components/RemoteDrawer';
@@ -92,18 +73,7 @@ import {
 
 const SETTINGS_STORAGE_KEY = 'framelx_settings_v1';
 const REMOTE_STORAGE_KEY = 'framelx_remote_profile_v1';
-const GOOGLE_AUTH_MODE_KEY = 'mopukuxc_google_auth_mode_v1';
-
-function loadInitialGoogleAuthMode(hasCustomClientId: boolean): boolean {
-  try {
-    const saved = localStorage.getItem(GOOGLE_AUTH_MODE_KEY);
-    if (saved === 'custom') return true;
-    if (saved === 'default') return false;
-  } catch {
-    // ignore storage errors
-  }
-  return hasCustomClientId || true;
-}
+const KOOFR_STORAGE_KEY = 'mopukuxc_koofr_profile_v1';
 
 const DEFAULT_SETTINGS: ProcessingSettings = {
   aspectRatio: 'original',
@@ -135,6 +105,11 @@ const DEFAULT_REMOTE: RemoteProfile = {
   port: '22',
   username: '',
   remoteDir: '/public_html/imagens',
+};
+
+const DEFAULT_KOOFR: KoofrProfile = {
+  email: '',
+  folder: '/Fotos',
 };
 
 interface DirPickerWindow extends Window {
@@ -179,6 +154,20 @@ function loadSavedRemoteProfile(): RemoteProfile {
   }
 }
 
+function loadSavedKoofrProfile(): KoofrProfile {
+  try {
+    const raw = localStorage.getItem(KOOFR_STORAGE_KEY);
+    if (!raw) return DEFAULT_KOOFR;
+    const parsed = JSON.parse(raw);
+    return {
+      email: String(parsed.email ?? ''),
+      folder: String(parsed.folder ?? '/Fotos'),
+    };
+  } catch {
+    return DEFAULT_KOOFR;
+  }
+}
+
 type DrawerPanel = 'inspector' | 'remote' | null;
 
 export default function App() {
@@ -214,27 +203,9 @@ export default function App() {
   const [remoteProfile, setRemoteProfile] = useState<RemoteProfile>(loadSavedRemoteProfile);
   // Password strictly held in React memory only
   const [remotePassword, setRemotePassword] = useState('');
-
-  // Google Account / Drive state
-  const [customGoogleClientId, setCustomGoogleClientId] = useState<string>(() =>
-    getCustomGoogleClientId()
-  );
-  const [useCustomGoogleAuth, setUseCustomGoogleAuth] = useState<boolean>(() =>
-    loadInitialGoogleAuthMode(Boolean(getCustomGoogleClientId()))
-  );
-  const [driveUser, setDriveUser] = useState<GoogleAccountInfo | null>(null);
-  const [driveFolders, setDriveFolders] = useState<DriveFolder[]>([]);
-  const [selectedDriveFolderId, setSelectedDriveFolderId] = useState<string | null>(null);
-  const [isDriveLoading, setIsDriveLoading] = useState(false);
-  const [isLoggingInDrive, setIsLoggingInDrive] = useState(false);
-  const [driveError, setDriveError] = useState<string | null>(null);
-
-  // Google Photos state (shares Google auth session with Drive)
-  const [photosAlbums, setPhotosAlbums] = useState<PhotosAlbum[]>([]);
-  const [selectedPhotosAlbumId, setSelectedPhotosAlbumId] = useState<string | null>(null);
-  const [isPhotosLoading, setIsPhotosLoading] = useState(false);
-  const [photosError, setPhotosError] = useState<string | null>(null);
-  const [photosForbidden, setPhotosForbidden] = useState(false);
+  const [koofrProfile, setKoofrProfile] = useState<KoofrProfile>(loadSavedKoofrProfile);
+  // Koofr app password strictly held in React memory only
+  const [koofrAppPassword, setKoofrAppPassword] = useState('');
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const dragCounterRef = useRef(0);
@@ -268,6 +239,14 @@ export default function App() {
   }, [remoteProfile]);
 
   useEffect(() => {
+    try {
+      localStorage.setItem(KOOFR_STORAGE_KEY, JSON.stringify(koofrProfile));
+    } catch {
+      // Ignore storage quota errors
+    }
+  }, [koofrProfile]);
+
+  useEffect(() => {
     saveLang(lang);
     document.documentElement.lang = lang;
   }, [lang]);
@@ -294,242 +273,6 @@ export default function App() {
     getAllHistory().then(setHistory);
   }, []);
 
-  const loadFolders = useCallback(async (accessToken: string) => {
-    setIsDriveLoading(true);
-    setDriveError(null);
-    try {
-      const folders = await listDriveFolders(accessToken);
-      setDriveFolders(folders);
-    } catch (err: unknown) {
-      if (err instanceof Error && err.message === 'UNAUTHORIZED') {
-        setDriveUser(null);
-        setDriveFolders([]);
-        setDriveError('Sessão do Google Drive expirada. Conecte novamente.');
-      } else {
-        setDriveError('Não foi possível carregar as pastas do Google Drive.');
-      }
-    } finally {
-      setIsDriveLoading(false);
-    }
-  }, []);
-
-  const loadPhotosAlbums = useCallback(
-    async (accessToken: string) => {
-      setIsPhotosLoading(true);
-      setPhotosError(null);
-      setPhotosForbidden(false);
-      try {
-        const albums = await listPhotosAlbums(accessToken);
-        setPhotosAlbums(albums);
-      } catch (err: unknown) {
-        if (err instanceof Error && err.message === 'UNAUTHORIZED') {
-          setDriveUser(null);
-          setDriveFolders([]);
-          setPhotosAlbums([]);
-          setPhotosError('Sessão do Google expirada. Conecte novamente.');
-        } else if (err instanceof Error && err.message.startsWith('PHOTOS_FORBIDDEN')) {
-          const detail = err.message.replace(/^PHOTOS_FORBIDDEN:?\s*/, '').trim();
-          setPhotosForbidden(true);
-          setPhotosError(detail ? `${t.photosForbiddenError} (${detail})` : t.photosForbiddenError);
-        } else {
-          setPhotosError(
-            err instanceof Error && err.message
-              ? err.message
-              : 'Não foi possível carregar os álbuns do Google Fotos.'
-          );
-        }
-      } finally {
-        setIsPhotosLoading(false);
-      }
-    },
-    [t.photosForbiddenError]
-  );
-
-  useEffect(() => {
-    return initAuth(
-      (user, token) => {
-        setDriveUser(user);
-        loadFolders(token);
-        loadPhotosAlbums(token);
-      },
-      () => {
-        setDriveUser(null);
-        setDriveFolders([]);
-        setPhotosAlbums([]);
-        setPhotosForbidden(false);
-      }
-    );
-  }, [loadFolders, loadPhotosAlbums]);
-
-  const performGoogleSignIn = async (forceCustom?: boolean, clientIdOverride?: string) => {
-    const useCustom = forceCustom ?? useCustomGoogleAuth;
-    const effectiveClientId = (clientIdOverride ?? customGoogleClientId).trim();
-
-    if (useCustom && !effectiveClientId) {
-      setView('destinations');
-      showNotice('info', t.byoNeedSetupNotice);
-      return;
-    }
-
-    setIsLoggingInDrive(true);
-    setDriveError(null);
-    setPhotosError(null);
-    setPhotosForbidden(false);
-    try {
-      const result = useCustom
-        ? await customGoogleSignIn(effectiveClientId)
-        : await googleSignIn();
-      setDriveUser(result.user);
-      await Promise.allSettled([
-        loadFolders(result.accessToken),
-        loadPhotosAlbums(result.accessToken),
-      ]);
-      if (destination !== 'photos') setDestination('drive');
-      showNotice('ok', 'Conta Google conectada com sucesso.');
-    } catch (err: unknown) {
-      const authErr = err as { code?: string; message?: string };
-      const code = authErr?.code || '';
-      const host = typeof window !== 'undefined' ? window.location.hostname : '';
-      let msg = 'Conexão cancelada ou bloqueada. Permita pop-ups para entrar com o Google.';
-      if (code === 'auth/unauthorized-domain') {
-        const portSuffix =
-          typeof window !== 'undefined' && window.location.port
-            ? `:${window.location.port}`
-            : '';
-        msg =
-          `Domínio não autorizado pelo Firebase (${host}). ` +
-          `Abra o app em http://localhost${portSuffix} ou adicione "${host}" em Firebase Console → Authentication → Settings → Authorized domains.`;
-      } else if (code === 'auth/popup-blocked') {
-        msg = 'Pop-up bloqueado pelo navegador. Permita pop-ups para esta janela e tente novamente.';
-      } else if (code === 'auth/popup-closed-by-user') {
-        msg = 'A janela de login do Google foi fechada antes de concluir a autorização.';
-      } else if (code === 'auth/network-request-failed') {
-        msg = 'Falha de rede ao conectar com o Google. Verifique sua conexão com a internet.';
-      } else if (code === 'custom/invalid-client-id') {
-        msg = t.byoClientIdInvalid;
-      } else if (code || authErr?.message) {
-        msg = `Erro ao conectar com o Google (${code || authErr.message}).`;
-      }
-      setDriveError(msg);
-      showNotice('error', msg);
-    } finally {
-      setIsLoggingInDrive(false);
-    }
-  };
-
-  const handleDriveSignIn = () => {
-    void performGoogleSignIn();
-  };
-
-  const handleSelectGoogleAuthMode = (useCustom: boolean) => {
-    setUseCustomGoogleAuth(useCustom);
-    try {
-      localStorage.setItem(GOOGLE_AUTH_MODE_KEY, useCustom ? 'custom' : 'default');
-    } catch {
-      // ignore storage errors
-    }
-    setDriveError(null);
-    setPhotosError(null);
-  };
-
-  const handleSaveAndConnectCustomGoogle = (clientId: string) => {
-    const clean = clientId.trim();
-    saveCustomGoogleClientId(clean);
-    setCustomGoogleClientId(clean);
-    handleSelectGoogleAuthMode(true);
-    void performGoogleSignIn(true, clean);
-  };
-
-  const handleRemoveCustomGoogleClientId = () => {
-    clearCustomGoogleClientId();
-    setCustomGoogleClientId('');
-    if (driveUser?.mode === 'custom') {
-      void handleDriveSignOut();
-    }
-  };
-
-  const handleDriveSignOut = async () => {
-    await logoutGoogle();
-    setDriveUser(null);
-    setDriveFolders([]);
-    setSelectedDriveFolderId(null);
-    setPhotosAlbums([]);
-    setSelectedPhotosAlbumId(null);
-    setPhotosError(null);
-    setPhotosForbidden(false);
-    if (destination === 'drive' || destination === 'photos') setDestination('zip');
-    showNotice('info', 'Conta Google desconectada.');
-  };
-
-  const handleRefreshDriveFolders = async () => {
-    const token = getAccessToken();
-    if (!token) {
-      setDriveUser(null);
-      setDriveError('Sessão expirada. Entre novamente com o Google.');
-      return;
-    }
-    await loadFolders(token);
-  };
-
-  const handleCreateDriveFolder = async (name: string) => {
-    const token = getAccessToken();
-    if (!token) {
-      setDriveError('Sessão expirada. Entre novamente com o Google.');
-      return;
-    }
-    setDriveError(null);
-    try {
-      const folder = await createDriveFolder(token, name);
-      setDriveFolders((prev) => [...prev, folder].sort((a, b) => a.name.localeCompare(b.name)));
-      setSelectedDriveFolderId(folder.id);
-      setDestination('drive');
-      showNotice('ok', `Pasta "${folder.name}" criada no Google Drive.`);
-    } catch {
-      setDriveError('Não foi possível criar a pasta no Google Drive.');
-    }
-  };
-
-  const handleRefreshPhotosAlbums = async () => {
-    const token = getAccessToken();
-    if (!token) {
-      setDriveUser(null);
-      setPhotosError('Sessão expirada. Entre novamente com o Google.');
-      return;
-    }
-    await loadPhotosAlbums(token);
-  };
-
-  const handleCreatePhotosAlbum = async (title: string) => {
-    const token = getAccessToken();
-    if (!token) {
-      setPhotosError('Sessão expirada. Entre novamente com o Google.');
-      return;
-    }
-    setPhotosError(null);
-    setPhotosForbidden(false);
-    try {
-      const album = await createPhotosAlbum(token, title);
-      setPhotosAlbums((prev) =>
-        [...prev, album].sort((a, b) => a.title.localeCompare(b.title))
-      );
-      setSelectedPhotosAlbumId(album.id);
-      setDestination('photos');
-      showNotice('ok', `Álbum "${album.title}" criado no Google Fotos.`);
-    } catch (err: unknown) {
-      if (err instanceof Error && err.message.startsWith('PHOTOS_FORBIDDEN')) {
-        const detail = err.message.replace(/^PHOTOS_FORBIDDEN:?\s*/, '').trim();
-        setPhotosForbidden(true);
-        setPhotosError(detail ? `${t.photosForbiddenError} (${detail})` : t.photosForbiddenError);
-      } else {
-        setPhotosError(
-          err instanceof Error && err.message
-            ? err.message
-            : 'Não foi possível criar o álbum no Google Fotos.'
-        );
-      }
-    }
-  };
-
   const handlePickLocalFolder = async () => {
     const picker = (window as DirPickerWindow).showDirectoryPicker;
     if (!picker) {
@@ -553,6 +296,10 @@ export default function App() {
 
   const updateRemoteProfile = useCallback((patch: Partial<RemoteProfile>) => {
     setRemoteProfile((prev) => ({ ...prev, ...patch }));
+  }, []);
+
+  const updateKoofrProfile = useCallback((patch: Partial<KoofrProfile>) => {
+    setKoofrProfile((prev) => ({ ...prev, ...patch }));
   }, []);
 
   const selectedImage = useMemo(
@@ -678,31 +425,15 @@ export default function App() {
         return remoteProfile.host.trim()
           ? `${remoteProfile.protocol.toUpperCase()} · ${remoteProfile.host}`
           : t.destRemoteSetup;
-      case 'drive': {
-        if (!driveUser) return 'Google Drive';
-        const folder = driveFolders.find((f) => f.id === selectedDriveFolderId);
-        return folder ? `Drive · ${folder.name}` : `Drive · ${t.driveRoot}`;
-      }
-      case 'photos': {
-        if (!driveUser) return t.destPhotosTitle;
-        const album = photosAlbums.find((a) => a.id === selectedPhotosAlbumId);
-        return album ? `Fotos · ${album.title}` : `Fotos · ${t.photosLibraryRoot}`;
-      }
+      case 'koofr':
+        return koofrProfile.email.trim()
+          ? `Koofr · ${koofrProfile.folder.trim() || '/Fotos'}`
+          : 'Koofr';
       case 'zip':
       default:
         return t.destZip;
     }
-  }, [
-    destination,
-    localFolderName,
-    remoteProfile,
-    driveUser,
-    driveFolders,
-    selectedDriveFolderId,
-    photosAlbums,
-    selectedPhotosAlbumId,
-    t,
-  ]);
+  }, [destination, localFolderName, remoteProfile, koofrProfile, t]);
 
   const exportSingleItem = useCallback(
     async (
@@ -755,36 +486,25 @@ export default function App() {
           });
           const data = await res.json();
           if (!res.ok) throw new Error(data.error || 'Falha no envio remoto.');
-        } else if (destination === 'drive') {
-          const token = getAccessToken();
-          if (!token) throw new Error('Conecte o Google Drive primeiro.');
-          await uploadBlobToDrive(token, result.blob, outputFilename, selectedDriveFolderId);
-        } else if (destination === 'photos') {
-          if (!isPhotosFormatSupported(settings.format)) {
-            throw new Error(t.photosNoticeUnsupportedExport);
+        } else if (destination === 'koofr') {
+          if (!koofrProfile.email.trim() || !koofrAppPassword.trim()) {
+            throw new Error(t.koofrNeedSetupNotice);
           }
-          const token = getAccessToken();
-          if (!token) throw new Error(t.photosNoticeNeedReconnect);
-          try {
-            await uploadBlobToPhotos(
-              token,
-              result.blob,
-              outputFilename,
-              selectedPhotosAlbumId
-            );
-          } catch (err: unknown) {
-            if (err instanceof Error && err.message.startsWith('PHOTOS_FORBIDDEN')) {
-              const detail = err.message.replace(/^PHOTOS_FORBIDDEN:?\s*/, '').trim();
-              const fullMsg = detail ? `${t.photosForbiddenError} (${detail})` : t.photosForbiddenError;
-              setPhotosForbidden(true);
-              setPhotosError(fullMsg);
-              throw new Error(fullMsg);
-            }
-            if (err instanceof Error && err.message === 'PHOTOS_UNSUPPORTED_FORMAT') {
-              throw new Error(t.photosNoticeUnsupportedExport);
-            }
-            throw err;
-          }
+          const imageBase64 = await blobToBase64(result.blob);
+          const res = await fetch('/api/koofr/upload', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              email: koofrProfile.email.trim(),
+              appPassword: koofrAppPassword,
+              folder: koofrProfile.folder,
+              filename: outputFilename,
+              imageBase64,
+              mimeType: settings.format,
+            }),
+          });
+          const data = await res.json();
+          if (!res.ok) throw new Error(data.error || 'Falha no envio para o Koofr.');
         } else if (zipCollector) {
           zipCollector.file(outputFilename, result.blob);
         }
@@ -852,12 +572,10 @@ export default function App() {
       localDirHandle,
       remoteProfile,
       remotePassword,
-      selectedDriveFolderId,
-      selectedPhotosAlbumId,
+      koofrProfile,
+      koofrAppPassword,
       destinationSummary,
-      t.photosForbiddenError,
-      t.photosNoticeNeedReconnect,
-      t.photosNoticeUnsupportedExport,
+      t.koofrNeedSetupNotice,
     ]
   );
 
@@ -965,21 +683,10 @@ export default function App() {
       showNotice('info', 'Preencha host e usuário FTP/SFTP antes de exportar.');
       return;
     }
-    if (destination === 'drive' && !getAccessToken()) {
+    if (destination === 'koofr' && (!koofrProfile.email.trim() || !koofrAppPassword.trim())) {
       setView('destinations');
-      showNotice('info', 'Conecte sua conta Google Drive antes de exportar.');
+      showNotice('info', t.koofrNeedSetupNotice);
       return;
-    }
-    if (destination === 'photos') {
-      if (!isPhotosFormatSupported(settings.format)) {
-        showNotice('error', t.photosNoticeUnsupportedExport);
-        return;
-      }
-      if (!getAccessToken()) {
-        setView('destinations');
-        showNotice('info', t.photosNoticeNeedReconnect);
-        return;
-      }
     }
 
     setIsExporting(true);
@@ -1554,15 +1261,8 @@ export default function App() {
             remotePassword={remotePassword}
             onChangeRemoteProfile={updateRemoteProfile}
             onChangeRemotePassword={setRemotePassword}
-            driveUser={driveUser}
-            driveFolders={driveFolders}
-            selectedDriveFolderId={selectedDriveFolderId}
-            onSelectDriveFolder={setSelectedDriveFolderId}
-            onDriveSignIn={handleDriveSignIn}
-            photosAlbums={photosAlbums}
-            selectedPhotosAlbumId={selectedPhotosAlbumId}
-            onSelectPhotosAlbum={setSelectedPhotosAlbumId}
-            outputFormat={settings.format}
+            koofrProfile={koofrProfile}
+            koofrAppPassword={koofrAppPassword}
             onOpenFullDestinations={() => setView('destinations')}
             onCloseDrawer={() => setDrawer(null)}
           />
@@ -1797,31 +1497,10 @@ export default function App() {
                 remotePassword={remotePassword}
                 onChangeRemoteProfile={updateRemoteProfile}
                 onChangeRemotePassword={setRemotePassword}
-                customGoogleClientId={customGoogleClientId}
-                useCustomGoogleAuth={useCustomGoogleAuth}
-                onSaveAndConnectCustomGoogle={handleSaveAndConnectCustomGoogle}
-                onRemoveCustomGoogleClientId={handleRemoveCustomGoogleClientId}
-                onSelectGoogleAuthMode={handleSelectGoogleAuthMode}
-                driveUser={driveUser}
-                driveFolders={driveFolders}
-                selectedDriveFolderId={selectedDriveFolderId}
-                isDriveLoading={isDriveLoading}
-                isLoggingInDrive={isLoggingInDrive}
-                driveError={driveError}
-                onDriveSignIn={handleDriveSignIn}
-                onDriveSignOut={handleDriveSignOut}
-                onRefreshDriveFolders={handleRefreshDriveFolders}
-                onSelectDriveFolder={setSelectedDriveFolderId}
-                onCreateDriveFolder={handleCreateDriveFolder}
-                outputFormat={settings.format}
-                photosAlbums={photosAlbums}
-                selectedPhotosAlbumId={selectedPhotosAlbumId}
-                isPhotosLoading={isPhotosLoading}
-                photosError={photosError}
-                photosForbidden={photosForbidden}
-                onRefreshPhotosAlbums={handleRefreshPhotosAlbums}
-                onSelectPhotosAlbum={setSelectedPhotosAlbumId}
-                onCreatePhotosAlbum={handleCreatePhotosAlbum}
+                koofrProfile={koofrProfile}
+                koofrAppPassword={koofrAppPassword}
+                onChangeKoofrProfile={updateKoofrProfile}
+                onChangeKoofrAppPassword={setKoofrAppPassword}
               />
             )}
 

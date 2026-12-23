@@ -14,6 +14,7 @@ import { fileURLToPath } from 'node:url';
 import { GoogleGenAI } from '@google/genai';
 import * as ftp from 'basic-ftp';
 import SftpClient from 'ssh2-sftp-client';
+import { createClient, type FileStat, type WebDAVClient } from 'webdav';
 
 const execFileAsync = promisify(execFile);
 
@@ -686,108 +687,250 @@ app.post('/api/remote/upload', async (req: Request, res: Response) => {
   }
 });
 
-// Helper: extract Bearer access token (never logged or persisted)
-function extractBearerToken(req: Request): string | null {
-  const authHeader = req.headers.authorization;
-  if (!authHeader || typeof authHeader !== 'string') return null;
-  const match = authHeader.match(/^Bearer\s+([^\s]+)$/i);
-  return match ? match[1] : null;
+// ---------------------------------------------------------------------------
+// Koofr WebDAV integration (official endpoint: https://app.koofr.net/dav/Koofr)
+// ---------------------------------------------------------------------------
+const KOOFR_WEBDAV_URL = 'https://app.koofr.net/dav/Koofr';
+const KOOFR_CACHE_DIR = path.resolve(os.homedir(), '.cache', 'mopukuxc', 'koofr');
+
+function sanitizeKoofrFolder(rawFolder: unknown): string {
+  const input = String(rawFolder ?? '/MopukuXC').trim().replace(/\\/g, '/');
+  if (!input || input === '/') return '/MopukuXC';
+  if (input.includes('\0') || input.includes('\r') || input.includes('\n')) {
+    throw new Error('Pasta do Koofr inválida.');
+  }
+  const segments = input
+    .split('/')
+    .map((s) => s.trim())
+    .filter((s) => s.length > 0 && s !== '.');
+  if (segments.some((s) => s === '..')) {
+    throw new Error('O caminho da pasta não pode conter "..".');
+  }
+  const safeSegments = segments.map((s) => s.replace(/[^a-zA-Z0-9._\- ]/g, '_').slice(0, 80));
+  return '/' + safeSegments.join('/');
 }
 
-async function parseGoogleErrorMessage(res: globalThis.Response, fallback: string): Promise<string> {
-  try {
-    const raw = await res.text();
-    if (!raw) return fallback;
+function getKoofrStatusFromError(err: unknown): { status: number; message: string } {
+  const e = err as { status?: number; response?: { status?: number }; message?: string };
+  const code = e?.status ?? e?.response?.status ?? 0;
+  if (code === 401 || code === 403) {
+    return {
+      status: 401,
+      message:
+        'Acesso recusado pelo Koofr. Use seu e-mail de login e uma senha de aplicativo gerada em app.koofr.net → Preferências → Senha.',
+    };
+  }
+  if (code === 404) {
+    return { status: 404, message: 'Pasta ou arquivo não encontrado no Koofr.' };
+  }
+  if (code === 507) {
+    return { status: 507, message: 'Espaço insuficiente na sua conta Koofr.' };
+  }
+  return {
+    status: 502,
+    message: 'Falha ao comunicar com o Koofr (WebDAV). Verifique sua conexão e credenciais.',
+  };
+}
+
+class KoofrGalleryService {
+  private client: WebDAVClient;
+  private baseFolder: string;
+
+  constructor(email: string, appPassword: string, baseFolder = '/MopukuXC') {
+    this.client = createClient(KOOFR_WEBDAV_URL, {
+      username: email,
+      password: appPassword,
+    });
+    this.baseFolder = sanitizeKoofrFolder(baseFolder);
+  }
+
+  get folder(): string {
+    return this.baseFolder;
+  }
+
+  async ensureFolder(): Promise<void> {
+    const exists = await this.client.exists(this.baseFolder);
+    if (!exists) {
+      await this.client.createDirectory(this.baseFolder, { recursive: true });
+    }
+  }
+
+  async listPhotos(): Promise<Array<{ name: string; size: number; mime: string; lastmod: string }>> {
+    await this.ensureFolder();
+    const items = (await this.client.getDirectoryContents(this.baseFolder)) as FileStat[];
+    return items
+      .filter((item) => item.type === 'file' && (!item.mime || item.mime.startsWith('image/')))
+      .filter((item) => {
+        const ext = path.posix.extname(item.basename || '').replace(/^\./, '').toLowerCase();
+        return ALLOWED_INPUT_EXTS.has(ext) || ext === 'svg' || (item.mime ?? '').startsWith('image/');
+      })
+      .map((item) => ({
+        name: sanitizeFilename(item.basename),
+        size: Number(item.size) || 0,
+        mime: typeof item.mime === 'string' && item.mime.startsWith('image/') ? item.mime : 'image/jpeg',
+        lastmod: String(item.lastmod ?? ''),
+      }))
+      .sort((a, b) => Date.parse(b.lastmod || '0') - Date.parse(a.lastmod || '0'))
+      .slice(0, 120);
+  }
+
+  async uploadBuffer(buffer: Buffer, rawFilename: string): Promise<{ remotePath: string; name: string }> {
+    await this.ensureFolder();
+    const name = sanitizeFilename(rawFilename);
+    const remotePath = path.posix.join(this.baseFolder, name);
+    await this.client.putFileContents(remotePath, buffer, { overwrite: true });
+    // Invalidate stale cached thumbnail if overwritten
     try {
-      const parsed = JSON.parse(raw);
-      const msg = parsed?.error?.message || parsed?.error_description || parsed?.message;
-      if (typeof msg === 'string' && msg.trim()) return msg.trim().slice(0, 600);
+      const cacheKey = crypto
+        .createHash('sha256')
+        .update(`${this.baseFolder}/${name}`)
+        .digest('hex');
+      const cachedPath = path.resolve(KOOFR_CACHE_DIR, `${cacheKey}.bin`);
+      if (cachedPath.startsWith(KOOFR_CACHE_DIR + path.sep) && fs.existsSync(cachedPath)) {
+        await fs.promises.unlink(cachedPath).catch(() => {});
+      }
     } catch {
-      return raw.trim().slice(0, 600);
+      // ignore cache cleanup error
     }
-  } catch {
-    // ignore read error
+    return { remotePath, name };
   }
-  return fallback;
+
+  async getPhotoWithCache(rawFilename: string): Promise<{ buffer: Buffer; mime: string }> {
+    const name = sanitizeFilename(rawFilename);
+    const remotePath = path.posix.join(this.baseFolder, name);
+    const ext = path.posix.extname(name).replace(/^\./, '').toLowerCase();
+    const mime =
+      ext === 'png'
+        ? 'image/png'
+        : ext === 'webp'
+        ? 'image/webp'
+        : ext === 'gif'
+        ? 'image/gif'
+        : ext === 'avif'
+        ? 'image/avif'
+        : ext === 'svg'
+        ? 'image/svg+xml'
+        : 'image/jpeg';
+
+    const cacheKey = crypto
+      .createHash('sha256')
+      .update(`${this.baseFolder}/${name}`)
+      .digest('hex');
+    const cachedPath = path.resolve(KOOFR_CACHE_DIR, `${cacheKey}.bin`);
+    if (!cachedPath.startsWith(KOOFR_CACHE_DIR + path.sep)) {
+      throw new Error('Caminho de cache inválido.');
+    }
+
+    if (fs.existsSync(cachedPath)) {
+      const cached = await fs.promises.readFile(cachedPath);
+      return { buffer: cached, mime };
+    }
+
+    const raw = await this.client.getFileContents(remotePath, { format: 'binary' });
+    const buffer = Buffer.isBuffer(raw) ? raw : Buffer.from(raw as ArrayBuffer);
+    if (buffer.length > 0 && buffer.length <= 20 * 1024 * 1024) {
+      await fs.promises.mkdir(KOOFR_CACHE_DIR, { recursive: true, mode: 0o700 });
+      await fs.promises.writeFile(cachedPath, buffer, { mode: 0o600 }).catch(() => {});
+    }
+    return { buffer, mime };
+  }
+
+  async deletePhoto(rawFilename: string): Promise<void> {
+    const name = sanitizeFilename(rawFilename);
+    const remotePath = path.posix.join(this.baseFolder, name);
+    await this.client.deleteFile(remotePath);
+    try {
+      const cacheKey = crypto
+        .createHash('sha256')
+        .update(`${this.baseFolder}/${name}`)
+        .digest('hex');
+      const cachedPath = path.resolve(KOOFR_CACHE_DIR, `${cacheKey}.bin`);
+      if (cachedPath.startsWith(KOOFR_CACHE_DIR + path.sep) && fs.existsSync(cachedPath)) {
+        await fs.promises.unlink(cachedPath).catch(() => {});
+      }
+    } catch {
+      // ignore cache cleanup error
+    }
+  }
 }
 
-// Proxy: list app-created Google Photos albums (avoids browser CORS)
-app.get('/api/photos/albums', async (req: Request, res: Response) => {
-  const token = extractBearerToken(req);
-  if (!token) {
-    res.status(401).json({ error: 'Token de acesso do Google ausente.' });
+function readKoofrCredentials(body: Record<string, unknown> | undefined): {
+  ok: true;
+  email: string;
+  appPassword: string;
+  folder: string;
+} | { ok: false; error: string } {
+  const email = String(body?.email ?? '').trim();
+  const appPassword = String(body?.appPassword ?? '');
+  if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    return { ok: false, error: 'Informe um e-mail válido da sua conta Koofr.' };
+  }
+  if (!appPassword || appPassword.length < 4) {
+    return { ok: false, error: 'Informe a senha de aplicativo gerada no Koofr.' };
+  }
+  let folder: string;
+  try {
+    folder = sanitizeKoofrFolder(body?.folder);
+  } catch (err: unknown) {
+    return { ok: false, error: err instanceof Error ? err.message : 'Pasta do Koofr inválida.' };
+  }
+  return { ok: true, email, appPassword, folder };
+}
+
+app.post('/api/koofr/test', async (req: Request, res: Response) => {
+  const creds = readKoofrCredentials(req.body);
+  if (!creds.ok) {
+    res.status(400).json({ error: creds.error });
     return;
   }
-
   try {
-    const googleRes = await fetch('https://photoslibrary.googleapis.com/v1/albums?pageSize=50', {
-      headers: { Authorization: `Bearer ${token}` },
+    const service = new KoofrGalleryService(creds.email, creds.appPassword, creds.folder);
+    const photos = await service.listPhotos();
+    res.json({
+      ok: true,
+      folder: service.folder,
+      count: photos.length,
+      message: `Conectado ao Koofr! Pasta "${service.folder}" pronta (${photos.length} ${photos.length === 1 ? 'imagem' : 'imagens'}).`,
     });
-    if (!googleRes.ok) {
-      const message = await parseGoogleErrorMessage(
-        googleRes,
-        'Não foi possível listar álbuns do Google Fotos.'
-      );
-      res.status(googleRes.status).json({ error: message });
-      return;
-    }
-    const data = await googleRes.json();
-    res.json({ albums: Array.isArray(data.albums) ? data.albums : [] });
-  } catch {
-    res.status(502).json({ error: 'Erro ao comunicar com a API do Google Fotos.' });
+  } catch (err: unknown) {
+    const { status, message } = getKoofrStatusFromError(err);
+    res.status(status).json({ error: message });
   }
 });
 
-// Proxy: create a Google Photos album (avoids browser CORS)
-app.post('/api/photos/albums', async (req: Request, res: Response) => {
-  const token = extractBearerToken(req);
-  if (!token) {
-    res.status(401).json({ error: 'Token de acesso do Google ausente.' });
+app.post('/api/koofr/list', async (req: Request, res: Response) => {
+  const creds = readKoofrCredentials(req.body);
+  if (!creds.ok) {
+    res.status(400).json({ error: creds.error });
     return;
   }
-
-  const rawTitle = String(req.body?.title ?? '').trim().slice(0, 120) || 'MopukuXC Exports';
   try {
-    const googleRes = await fetch('https://photoslibrary.googleapis.com/v1/albums', {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${token}`,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({ album: { title: rawTitle } }),
-    });
-    if (!googleRes.ok) {
-      const message = await parseGoogleErrorMessage(
-        googleRes,
-        'Falha ao criar álbum no Google Fotos.'
-      );
-      res.status(googleRes.status).json({ error: message });
-      return;
-    }
-    const album = await googleRes.json();
-    res.json(album);
-  } catch {
-    res.status(502).json({ error: 'Erro ao comunicar com a API do Google Fotos.' });
+    const service = new KoofrGalleryService(creds.email, creds.appPassword, creds.folder);
+    const photos = await service.listPhotos();
+    res.json({ ok: true, folder: service.folder, photos });
+  } catch (err: unknown) {
+    const { status, message } = getKoofrStatusFromError(err);
+    res.status(status).json({ error: message });
   }
 });
 
-// Proxy: 2-step upload to Google Photos Library API (avoids browser CORS)
-app.post('/api/photos/upload', async (req: Request, res: Response) => {
-  const token = extractBearerToken(req);
-  if (!token) {
-    res.status(401).json({ error: 'Token de acesso do Google ausente.' });
+app.post('/api/koofr/upload', async (req: Request, res: Response) => {
+  const creds = readKoofrCredentials(req.body);
+  if (!creds.ok) {
+    res.status(400).json({ error: creds.error });
     return;
   }
-
-  const { imageBase64, mimeType: rawMime, filename: rawFilename, albumId } = req.body ?? {};
+  const { imageBase64, filename: rawFilename, mimeType } = req.body ?? {};
   if (!imageBase64 || typeof imageBase64 !== 'string') {
-    res.status(400).json({ error: 'Dados da imagem ausentes para upload.' });
+    res.status(400).json({ error: 'Dados da imagem ausentes para envio.' });
     return;
   }
-
-  const mimeType = String(rawMime || 'image/webp').toLowerCase();
-  if (mimeType === 'image/svg+xml' || mimeType === 'image/jxl' || !ALLOWED_IMAGE_MIMES.has(mimeType)) {
-    res.status(400).json({ error: 'Formato não aceito pelo Google Fotos (SVG e JXL não são suportados).' });
+  if (
+    typeof mimeType === 'string' &&
+    mimeType !== 'image/svg+xml' &&
+    !ALLOWED_IMAGE_MIMES.has(mimeType)
+  ) {
+    res.status(400).json({ error: 'Formato de imagem não suportado para envio ao Koofr.' });
     return;
   }
 
@@ -807,91 +950,66 @@ app.post('/api/photos/upload', async (req: Request, res: Response) => {
   }
 
   try {
-    // Step 1: upload raw image bytes to obtain an uploadToken
-    const uploadRes = await fetch('https://photoslibrary.googleapis.com/v1/uploads', {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${token}`,
-        'Content-Type': 'application/octet-stream',
-        'X-Goog-Upload-Content-Type': mimeType,
-        'X-Goog-Upload-Protocol': 'raw',
-        'X-Goog-Upload-File-Name': encodeURIComponent(filename),
-      },
-      body: fileBuffer,
-    });
+    const service = new KoofrGalleryService(creds.email, creds.appPassword, creds.folder);
+    const result = await service.uploadBuffer(fileBuffer, filename);
+    res.json({ ok: true, remotePath: result.remotePath, name: result.name, bytes: fileBuffer.length });
+  } catch (err: unknown) {
+    const { status, message } = getKoofrStatusFromError(err);
+    res.status(status).json({ error: message });
+  }
+});
 
-    if (!uploadRes.ok) {
-      const message = await parseGoogleErrorMessage(
-        uploadRes,
-        'Falha ao enviar os bytes da imagem para o Google Fotos.'
-      );
-      res.status(uploadRes.status).json({ error: message });
-      return;
+app.post('/api/koofr/preview', async (req: Request, res: Response) => {
+  const creds = readKoofrCredentials(req.body);
+  if (!creds.ok) {
+    res.status(400).json({ error: creds.error });
+    return;
+  }
+  let filename: string;
+  try {
+    filename = sanitizeFilename(req.body?.filename);
+  } catch (err: unknown) {
+    res.status(400).json({ error: err instanceof Error ? err.message : 'Nome de arquivo inválido.' });
+    return;
+  }
+  try {
+    const service = new KoofrGalleryService(creds.email, creds.appPassword, creds.folder);
+    const { buffer, mime } = await service.getPhotoWithCache(filename);
+    if (mime === 'image/svg+xml') {
+      res.setHeader('Content-Security-Policy', "default-src 'none'; img-src data:; style-src 'unsafe-inline'");
     }
-
-    const uploadToken = (await uploadRes.text()).trim();
-    if (!uploadToken) {
-      res.status(502).json({ error: 'Google Fotos não retornou o token de upload.' });
-      return;
-    }
-
-    // Step 2: create the media item in Google Photos
-    const payload: Record<string, unknown> = {
-      newMediaItems: [
-        {
-          description: filename,
-          simpleMediaItem: {
-            fileName: filename,
-            uploadToken,
-          },
-        },
-      ],
-    };
-    if (typeof albumId === 'string' && albumId.trim()) {
-      const cleanAlbumId = albumId.trim();
-      if (!/^[a-zA-Z0-9._-]{1,200}$/.test(cleanAlbumId)) {
-        res.status(400).json({ error: 'ID de álbum do Google Fotos inválido.' });
-        return;
-      }
-      payload.albumId = cleanAlbumId;
-    }
-
-    const createRes = await fetch('https://photoslibrary.googleapis.com/v1/mediaItems:batchCreate', {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${token}`,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify(payload),
-    });
-
-    if (!createRes.ok) {
-      const message = await parseGoogleErrorMessage(
-        createRes,
-        'Falha ao registrar a imagem no Google Fotos.'
-      );
-      res.status(createRes.status).json({ error: message });
-      return;
-    }
-
-    const data = await createRes.json();
-    const itemResult = Array.isArray(data.newMediaItemResults)
-      ? data.newMediaItemResults[0]
-      : undefined;
-    const statusCode = itemResult?.status?.code;
-    if (typeof statusCode === 'number' && statusCode !== 0) {
-      res.status(400).json({
-        error: itemResult?.status?.message || 'Google Fotos recusou esta imagem.',
-      });
-      return;
-    }
-
     res.json({
-      id: itemResult?.mediaItem?.id || filename,
-      filename: itemResult?.mediaItem?.filename || filename,
+      ok: true,
+      name: filename,
+      mimeType: mime,
+      dataUrl: `data:${mime};base64,${buffer.toString('base64')}`,
     });
-  } catch {
-    res.status(502).json({ error: 'Erro ao comunicar com a API do Google Fotos.' });
+  } catch (err: unknown) {
+    const { status, message } = getKoofrStatusFromError(err);
+    res.status(status).json({ error: message });
+  }
+});
+
+app.post('/api/koofr/delete', async (req: Request, res: Response) => {
+  const creds = readKoofrCredentials(req.body);
+  if (!creds.ok) {
+    res.status(400).json({ error: creds.error });
+    return;
+  }
+  let filename: string;
+  try {
+    filename = sanitizeFilename(req.body?.filename);
+  } catch (err: unknown) {
+    res.status(400).json({ error: err instanceof Error ? err.message : 'Nome de arquivo inválido.' });
+    return;
+  }
+  try {
+    const service = new KoofrGalleryService(creds.email, creds.appPassword, creds.folder);
+    await service.deletePhoto(filename);
+    res.json({ ok: true, name: filename });
+  } catch (err: unknown) {
+    const { status, message } = getKoofrStatusFromError(err);
+    res.status(status).json({ error: message });
   }
 });
 

@@ -64,11 +64,8 @@ jobs:
             "$PKG_DIR/usr/share/applications" \
             "$PKG_DIR/usr/share/icons/hicolor/scalable/apps"
 
-          # Copiar frontend compilado e config do Firebase
+          # Copiar frontend compilado
           cp -r dist "$PKG_DIR/opt/mopukuxc/dist"
-          if [ -f firebase-applet-config.json ]; then
-            cp firebase-applet-config.json "$PKG_DIR/opt/mopukuxc/"
-          fi
 
           # Empacotar servidor Express para Node.js
           npx esbuild server.ts \
@@ -92,8 +89,10 @@ jobs:
                 "basic-ftp": pkg.dependencies["basic-ftp"],
                 "dotenv": pkg.dependencies["dotenv"],
                 "express": pkg.dependencies["express"],
-                "ssh2-sftp-client": pkg.dependencies["ssh2-sftp-client"]
-              }
+                "ssh2-sftp-client": pkg.dependencies["ssh2-sftp-client"],
+                "webdav": pkg.dependencies["webdav"]
+              },
+              overrides: pkg.overrides || {}
             }, null, 2));
           '
           cp build-deb/runtime-package.json "$PKG_DIR/opt/mopukuxc/package.json"
@@ -185,10 +184,7 @@ jobs:
             fi
           fi
 
-          # Abre sempre em localhost (domínio autorizado por padrão no Firebase Auth em qualquer máquina).
-          # Usa --user-data-dir dedicado para que Chrome/Chromium não entregue a janela
-          # para outra instância e encerre o launcher antes da hora (o que derrubava o servidor).
-          # --disable-popup-blocking evita que o modo --app bloqueie o pop-up de login do Google.
+          # Usa --user-data-dir dedicado para manter a janela e o servidor local sincronizados.
           CHROME_FLAGS=(
             "--app=${URL}"
             "--user-data-dir=${PROFILE_DIR}"
@@ -196,7 +192,6 @@ jobs:
             "--window-size=1280,820"
             "--no-first-run"
             "--no-default-browser-check"
-            "--disable-popup-blocking"
           )
 
           if command -v google-chrome >/dev/null 2>&1; then
@@ -248,7 +243,7 @@ jobs:
           Description: MopukuXC - Processador de imagens em lote para Ubuntu e Debian
            Interface escura estilo NotepadLX com suporte a arrastar e soltar,
            proporções paisagem/retrato/personalizadas, transparência PNG/GIF,
-           exportação em lote, FTP/SFTP e integração com Google Drive.
+           exportação em lote em pasta local, ZIP, FTP/FTPS/SFTP e Koofr (WebDAV).
           EOF
           chmod 0644 "$PKG_DIR/DEBIAN/control"
 
