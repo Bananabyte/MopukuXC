@@ -2,6 +2,7 @@ import type {
   AiFramingSuggestion,
   AspectRatioOption,
   ImageAdjustments,
+  ImageFramingOverrides,
   OutputFormat,
   ProcessingSettings,
 } from '../types';
@@ -23,6 +24,32 @@ export function hasActiveAdjustments(adj?: ImageAdjustments): boolean {
     adj.saturation !== 0 ||
     adj.temperature !== 0
   );
+}
+
+export function hasCustomFraming(framing?: ImageFramingOverrides): boolean {
+  if (!framing) return false;
+  return (
+    (framing.zoom !== undefined && framing.zoom > 100) ||
+    (framing.edgeFadePercent !== undefined && framing.edgeFadePercent > 0) ||
+    (framing.anchorX !== undefined && Math.abs(framing.anchorX - 0.5) > 0.01) ||
+    (framing.anchorY !== undefined && Math.abs(framing.anchorY - 0.5) > 0.01)
+  );
+}
+
+export function resolveImageSettings(
+  settings: ProcessingSettings,
+  framing?: ImageFramingOverrides
+): ProcessingSettings {
+  if (!framing) return settings;
+  return {
+    ...settings,
+    ...(framing.zoom !== undefined ? { zoom: framing.zoom } : {}),
+    ...(framing.anchorX !== undefined ? { anchorX: framing.anchorX } : {}),
+    ...(framing.anchorY !== undefined ? { anchorY: framing.anchorY } : {}),
+    ...(framing.edgeFadePercent !== undefined
+      ? { edgeFadePercent: framing.edgeFadePercent }
+      : {}),
+  };
 }
 
 export function getRatioValue(

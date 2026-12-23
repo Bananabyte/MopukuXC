@@ -28,6 +28,7 @@ import type {
   DriveFolder,
   HistoryRecord,
   ImageAdjustments,
+  ImageFramingOverrides,
   ProcessingSettings,
   QueuedImage,
   RemoteProfile,
@@ -44,8 +45,10 @@ import {
   getAspectLabel,
   getFormatShortLabel,
   hasActiveAdjustments,
+  hasCustomFraming,
   isAcceptedImageFile,
   processImageToBlob,
+  resolveImageSettings,
   supportsTransparency,
 } from './lib/imageProcessor';
 import {
@@ -406,6 +409,68 @@ export default function App() {
     );
   }, [selectedImage]);
 
+  const activeSettings = useMemo(
+    () => resolveImageSettings(settings, selectedImage?.framing),
+    [settings, selectedImage]
+  );
+
+  const handleChangeFraming = useCallback(
+    (patch: ImageFramingOverrides) => {
+      if (!selectedImage) {
+        setSettings((prev) => ({ ...prev, ...patch }));
+        return;
+      }
+      setQueue((prev) =>
+        prev.map((q) =>
+          q.id === selectedImage.id
+            ? {
+                ...q,
+                framing: {
+                  ...(q.framing ?? {}),
+                  ...patch,
+                },
+              }
+            : q
+        )
+      );
+    },
+    [selectedImage]
+  );
+
+  const handleApplyZoomToAll = useCallback(() => {
+    const zoomVal = activeSettings.zoom ?? 100;
+    const ax = activeSettings.anchorX ?? 0.5;
+    const ay = activeSettings.anchorY ?? 0.5;
+    setSettings((prev) => ({ ...prev, zoom: zoomVal, anchorX: ax, anchorY: ay }));
+    setQueue((prev) =>
+      prev.map((q) => ({
+        ...q,
+        framing: {
+          ...(q.framing ?? {}),
+          zoom: zoomVal,
+          anchorX: ax,
+          anchorY: ay,
+        },
+      }))
+    );
+    showNotice('info', t.appliedToAllNotice);
+  }, [activeSettings, showNotice, t.appliedToAllNotice]);
+
+  const handleApplyEdgeFadeToAll = useCallback(() => {
+    const fadeVal = activeSettings.edgeFadePercent ?? 0;
+    setSettings((prev) => ({ ...prev, edgeFadePercent: fadeVal }));
+    setQueue((prev) =>
+      prev.map((q) => ({
+        ...q,
+        framing: {
+          ...(q.framing ?? {}),
+          edgeFadePercent: fadeVal,
+        },
+      }))
+    );
+    showNotice('info', t.appliedToAllNotice);
+  }, [activeSettings, showNotice, t.appliedToAllNotice]);
+
   const handleApplyAdjustmentsToAll = useCallback(() => {
     if (!selectedImage || queue.length < 2) return;
     const snapshot = selectedImage.adjustments
@@ -455,9 +520,10 @@ export default function App() {
       let outputSize = 0;
 
       try {
+        const effectiveSettings = resolveImageSettings(settings, item.framing);
         const result = await processImageToBlob(
           item.previewUrl,
-          settings,
+          effectiveSettings,
           item.aiSuggestion,
           item.adjustments
         );
@@ -744,7 +810,18 @@ export default function App() {
 
       setQueue((prev) =>
         prev.map((q) =>
-          q.id === selectedImage.id ? { ...q, status: 'ready', aiSuggestion: suggestion } : q
+          q.id === selectedImage.id
+            ? {
+                ...q,
+                status: 'ready',
+                aiSuggestion: suggestion,
+                framing: {
+                  ...(q.framing ?? {}),
+                  anchorX: suggestion.anchorX,
+                  anchorY: suggestion.anchorY,
+                },
+              }
+            : q
         )
       );
       setSettings((prev) => ({
@@ -1194,8 +1271,11 @@ export default function App() {
         {drawer === 'inspector' && (
           <InspectorSidebar
             t={t}
-            settings={settings}
+            settings={activeSettings}
             onChange={updateSettings}
+            onChangeFraming={handleChangeFraming}
+            onApplyZoomToAll={handleApplyZoomToAll}
+            onApplyEdgeFadeToAll={handleApplyEdgeFadeToAll}
             adjustments={activeAdjustments}
             hasSelectedImage={Boolean(selectedImage)}
             queueCount={queue.length}
@@ -1424,7 +1504,8 @@ export default function App() {
                               {item.status === 'ready' && (
                                 <span className="text-slate-400">{t.ready}</span>
                               )}
-                              {hasActiveAdjustments(item.adjustments) && (
+                              {(hasActiveAdjustments(item.adjustments) ||
+                                hasCustomFraming(item.framing)) && (
                                 <span
                                   className="w-1.5 h-1.5 rounded-full bg-[#00b8d4] shrink-0"
                                   title={t.editedBadge}

@@ -8,6 +8,7 @@ import {
   computeTargetDimensions,
   drawProcessedCanvas,
   loadImageElement,
+  resolveImageSettings,
 } from '../lib/imageProcessor';
 import { MopukuFullLogo } from './MopukuLogo';
 
@@ -50,7 +51,8 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
       try {
         const img = await loadImageElement(image.previewUrl);
         if (cancelled) return;
-        const dims = computeTargetDimensions(img.naturalWidth, img.naturalHeight, settings);
+        const effectiveSettings = resolveImageSettings(settings, image.framing);
+        const dims = computeTargetDimensions(img.naturalWidth, img.naturalHeight, effectiveSettings);
         onMetricsUpdate?.({
           targetWidth: dims.width,
           targetHeight: dims.height,
@@ -63,7 +65,15 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
         const scale = Math.min(1, previewMax / Math.max(dims.width, dims.height));
         const pw = Math.max(1, Math.round(dims.width * scale));
         const ph = Math.max(1, Math.round(dims.height * scale));
-        drawProcessedCanvas(canvas, img, settings, pw, ph, image.aiSuggestion, image.adjustments);
+        drawProcessedCanvas(
+          canvas,
+          img,
+          effectiveSettings,
+          pw,
+          ph,
+          image.aiSuggestion,
+          image.adjustments
+        );
 
         const nativeEstimateFormats = new Set([
           'image/webp',

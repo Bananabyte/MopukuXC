@@ -14,6 +14,7 @@ import type {
   DestinationType,
   FitMode,
   ImageAdjustments,
+  ImageFramingOverrides,
   OutputFormat,
   ProcessingSettings,
   ResizePreset,
@@ -31,6 +32,9 @@ interface InspectorSidebarProps {
   t: Translation;
   settings: ProcessingSettings;
   onChange: (patch: Partial<ProcessingSettings>) => void;
+  onChangeFraming: (patch: ImageFramingOverrides) => void;
+  onApplyZoomToAll: () => void;
+  onApplyEdgeFadeToAll: () => void;
   adjustments: ImageAdjustments;
   hasSelectedImage: boolean;
   queueCount: number;
@@ -179,6 +183,9 @@ export const InspectorSidebar: React.FC<InspectorSidebarProps> = ({
   t,
   settings,
   onChange,
+  onChangeFraming,
+  onApplyZoomToAll,
+  onApplyEdgeFadeToAll,
   adjustments,
   hasSelectedImage,
   queueCount,
@@ -299,13 +306,24 @@ export const InspectorSidebar: React.FC<InspectorSidebarProps> = ({
     ? Math.min(1, Math.max(0, Number(settings.anchorY)))
     : 0.5;
 
+  const zoomValue = Number.isFinite(Number(settings.zoom))
+    ? Math.min(300, Math.max(100, Number(settings.zoom)))
+    : 100;
+  const edgeFadeValue = Number.isFinite(Number(settings.edgeFadePercent))
+    ? Math.min(50, Math.max(0, Number(settings.edgeFadePercent)))
+    : 0;
+  const isZoomModified =
+    zoomValue > 100 ||
+    Math.abs(anchorX - 0.5) > 0.01 ||
+    Math.abs(anchorY - 0.5) > 0.01;
+
   const renderFocalGrid = () => (
     <div className="pt-1">
       <div className="flex items-center justify-between mb-1.5">
         <span
           className="text-[11px] text-slate-400 cursor-pointer select-none"
           title={t.resetAdjustments}
-          onDoubleClick={() => onChange({ anchorX: 0.5, anchorY: 0.5 })}
+          onDoubleClick={() => onChangeFraming({ anchorX: 0.5, anchorY: 0.5 })}
         >
           {t.focalPoint}
         </span>
@@ -324,7 +342,7 @@ export const InspectorSidebar: React.FC<InspectorSidebarProps> = ({
               type="button"
               title={pt.label}
               aria-label={pt.label}
-              onClick={() => onChange({ anchorX: pt.x, anchorY: pt.y })}
+              onClick={() => onChangeFraming({ anchorX: pt.x, anchorY: pt.y })}
               className={`h-6 rounded flex items-center justify-center border transition-colors ${
                 isSelected
                   ? 'bg-[#00b8d4]/20 border-[#00b8d4]'
@@ -565,38 +583,60 @@ export const InspectorSidebar: React.FC<InspectorSidebarProps> = ({
             </div>
           )}
 
-          {/* Zoom inside output placeholder */}
-          <div className="pt-1">
-            <div className="flex items-center justify-between mb-1.5">
-              <label
-                htmlFor="zoom-range"
-                onDoubleClick={() => onChange({ zoom: 100 })}
-                className="text-[11px] text-slate-400 cursor-pointer select-none"
-                title={t.resetAdjustments}
-              >
-                {t.zoomLabel}
-              </label>
-              <span
-                className={`text-[11px] font-mono tabular-nums ${
-                  (settings.zoom ?? 100) > 100 ? 'text-[#4dd7ee]' : 'text-slate-200'
-                }`}
-              >
-                {settings.zoom ?? 100}%
-              </span>
+          {/* Zoom inside output placeholder (per-image with apply-to-all) */}
+          <div className="pt-1 space-y-2">
+            <div>
+              <div className="flex items-center justify-between mb-1.5">
+                <label
+                  htmlFor="zoom-range"
+                  onDoubleClick={() => onChangeFraming({ zoom: 100 })}
+                  className="text-[11px] text-slate-400 cursor-pointer select-none"
+                  title={t.resetAdjustments}
+                >
+                  {t.zoomLabel}
+                </label>
+                <span
+                  className={`text-[11px] font-mono tabular-nums ${
+                    zoomValue > 100 ? 'text-[#4dd7ee]' : 'text-slate-200'
+                  }`}
+                >
+                  {zoomValue}%
+                </span>
+              </div>
+              <input
+                id="zoom-range"
+                type="range"
+                min={100}
+                max={300}
+                step={1}
+                value={zoomValue}
+                onChange={(e) => onChangeFraming({ zoom: Number(e.target.value) })}
+                className="w-full framelx-slider"
+              />
             </div>
-            <input
-              id="zoom-range"
-              type="range"
-              min={100}
-              max={300}
-              step={1}
-              value={settings.zoom ?? 100}
-              onChange={(e) => onChange({ zoom: Number(e.target.value) })}
-              className="w-full framelx-slider"
-            />
-            {(settings.zoom ?? 100) > 100 && (
-              <div className="mt-2">{renderFocalGrid()}</div>
-            )}
+
+            {zoomValue > 100 && renderFocalGrid()}
+
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => onChangeFraming({ zoom: 100, anchorX: 0.5, anchorY: 0.5 })}
+                disabled={!isZoomModified}
+                className="flex-1 inline-flex items-center justify-center gap-1 px-2 py-1 rounded text-[10.5px] font-medium bg-[#171a1e] border border-[#2d323a] text-slate-300 hover:text-white hover:border-[#3f4752] disabled:opacity-35 disabled:cursor-not-allowed transition-colors whitespace-nowrap"
+              >
+                <RotateCcw className="w-3 h-3" aria-hidden="true" />
+                <span>{t.resetAdjustments}</span>
+              </button>
+              <button
+                type="button"
+                onClick={onApplyZoomToAll}
+                disabled={queueCount < 2}
+                className="flex-1 inline-flex items-center justify-center gap-1 px-2 py-1 rounded text-[10.5px] font-medium bg-[#171a1e] border border-[#2d323a] text-slate-300 hover:text-[#4dd7ee] hover:border-[#00b8d4]/45 disabled:opacity-35 disabled:cursor-not-allowed transition-colors whitespace-nowrap"
+              >
+                <CopyCheck className="w-3 h-3" aria-hidden="true" />
+                <span>{t.applyToAll}</span>
+              </button>
+            </div>
           </div>
         </AccordionSection>
 
@@ -657,34 +697,57 @@ export const InspectorSidebar: React.FC<InspectorSidebarProps> = ({
             renderFocalGrid()}
 
           {settings.fitMode !== 'crop' && (
-            <div className="pt-1">
-              <div className="flex items-center justify-between mb-1.5">
-                <label
-                  htmlFor="edge-fade-range"
-                  onDoubleClick={() => onChange({ edgeFadePercent: 0 })}
-                  className="text-[11px] text-slate-400 cursor-pointer select-none"
-                  title={t.resetAdjustments}
-                >
-                  {t.edgeFadeLabel}
-                </label>
-                <span
-                  className={`text-[11px] font-mono tabular-nums ${
-                    settings.edgeFadePercent > 0 ? 'text-[#4dd7ee]' : 'text-slate-200'
-                  }`}
-                >
-                  {settings.edgeFadePercent}%
-                </span>
+            <div className="pt-1 space-y-2">
+              <div>
+                <div className="flex items-center justify-between mb-1.5">
+                  <label
+                    htmlFor="edge-fade-range"
+                    onDoubleClick={() => onChangeFraming({ edgeFadePercent: 0 })}
+                    className="text-[11px] text-slate-400 cursor-pointer select-none"
+                    title={t.resetAdjustments}
+                  >
+                    {t.edgeFadeLabel}
+                  </label>
+                  <span
+                    className={`text-[11px] font-mono tabular-nums ${
+                      edgeFadeValue > 0 ? 'text-[#4dd7ee]' : 'text-slate-200'
+                    }`}
+                  >
+                    {edgeFadeValue}%
+                  </span>
+                </div>
+                <input
+                  id="edge-fade-range"
+                  type="range"
+                  min={0}
+                  max={50}
+                  step={1}
+                  value={edgeFadeValue}
+                  onChange={(e) => onChangeFraming({ edgeFadePercent: Number(e.target.value) })}
+                  className="w-full framelx-slider"
+                />
               </div>
-              <input
-                id="edge-fade-range"
-                type="range"
-                min={0}
-                max={50}
-                step={1}
-                value={settings.edgeFadePercent ?? 0}
-                onChange={(e) => onChange({ edgeFadePercent: Number(e.target.value) })}
-                className="w-full framelx-slider"
-              />
+
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => onChangeFraming({ edgeFadePercent: 0 })}
+                  disabled={edgeFadeValue === 0}
+                  className="flex-1 inline-flex items-center justify-center gap-1 px-2 py-1 rounded text-[10.5px] font-medium bg-[#171a1e] border border-[#2d323a] text-slate-300 hover:text-white hover:border-[#3f4752] disabled:opacity-35 disabled:cursor-not-allowed transition-colors whitespace-nowrap"
+                >
+                  <RotateCcw className="w-3 h-3" aria-hidden="true" />
+                  <span>{t.resetAdjustments}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={onApplyEdgeFadeToAll}
+                  disabled={queueCount < 2}
+                  className="flex-1 inline-flex items-center justify-center gap-1 px-2 py-1 rounded text-[10.5px] font-medium bg-[#171a1e] border border-[#2d323a] text-slate-300 hover:text-[#4dd7ee] hover:border-[#00b8d4]/45 disabled:opacity-35 disabled:cursor-not-allowed transition-colors whitespace-nowrap"
+                >
+                  <CopyCheck className="w-3 h-3" aria-hidden="true" />
+                  <span>{t.applyToAll}</span>
+                </button>
+              </div>
             </div>
           )}
 

@@ -48,6 +48,13 @@ export interface ImageAdjustments {
   temperature: number; // -100..100 (default 0, cool to warm)
 }
 
+export interface ImageFramingOverrides {
+  zoom?: number; // 100..300
+  anchorX?: number; // 0..1
+  anchorY?: number; // 0..1
+  edgeFadePercent?: number; // 0..50
+}
+
 export interface QueuedImage {
   id: string;
   file: File;
@@ -63,6 +70,7 @@ export interface QueuedImage {
   outputSize?: number;
   aiSuggestion?: AiFramingSuggestion;
   adjustments?: ImageAdjustments;
+  framing?: ImageFramingOverrides;
 }
 
 export interface ProcessingSettings {
