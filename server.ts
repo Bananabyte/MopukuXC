@@ -186,7 +186,62 @@ function parsePort(rawPort: unknown, protocol: string): number {
 }
 
 const app = express();
+app.disable('x-powered-by');
+
+// Baseline security headers (keep iframe compatibility for preview environment)
+app.use((_req: Request, res: Response, next) => {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+  res.setHeader('Cross-Origin-Resource-Policy', 'same-origin');
+  next();
+});
+
+// Reject cross-origin state-changing API requests (protects local desktop server)
+app.use('/api', (req: Request, res: Response, next) => {
+  if (req.method === 'GET' || req.method === 'HEAD' || req.method === 'OPTIONS') {
+    next();
+    return;
+  }
+  const origin = req.headers.origin;
+  if (origin && typeof origin === 'string') {
+    try {
+      const originUrl = new URL(origin);
+      const forwardedHost = req.headers['x-forwarded-host'];
+      const hostHeader = Array.isArray(forwardedHost)
+        ? forwardedHost[0]
+        : (forwardedHost || req.headers.host || '').split(',')[0].trim();
+      const allowedLoopback =
+        (originUrl.hostname === 'localhost' || originUrl.hostname === '127.0.0.1') &&
+        originUrl.port === String(PORT);
+      if (hostHeader && originUrl.host !== hostHeader && !allowedLoopback) {
+        res.status(403).json({ error: 'Origem não autorizada.' });
+        return;
+      }
+    } catch {
+      res.status(403).json({ error: 'Cabeçalho Origin inválido.' });
+      return;
+    }
+  }
+  next();
+});
+
 app.use(express.json({ limit: '25mb' }));
+
+const PNG_MAGIC = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+
+function isDangerousImagePayload(buf: Buffer): boolean {
+  const head = buf.subarray(0, 512).toString('utf8').trimStart().toLowerCase();
+  return (
+    head.startsWith('<svg') ||
+    head.startsWith('<?xml') ||
+    head.startsWith('<!doctype') ||
+    head.startsWith('%!ps') ||
+    head.startsWith('%pdf') ||
+    head.startsWith('#!') ||
+    head.includes('push graphic-context') ||
+    head.includes('viewbox')
+  );
+}
 
 // Health check
 app.get('/api/health', (_req: Request, res: Response) => {
@@ -211,6 +266,10 @@ app.post('/api/image/decode', async (req: Request, res: Response) => {
   const inputBuffer = Buffer.from(cleanBase64, 'base64');
   if (!inputBuffer.length || inputBuffer.length > 20 * 1024 * 1024) {
     res.status(400).json({ error: 'Arquivo inválido ou maior que 20 MB.' });
+    return;
+  }
+  if (isDangerousImagePayload(inputBuffer)) {
+    res.status(400).json({ error: 'Formato de arquivo não permitido para decodificação segura.' });
     return;
   }
 
@@ -272,6 +331,10 @@ app.post('/api/image/encode', async (req: Request, res: Response) => {
     res.status(400).json({ error: 'Arquivo inválido ou maior que 20 MB.' });
     return;
   }
+  if (inputBuffer.length < PNG_MAGIC.length || !inputBuffer.subarray(0, PNG_MAGIC.length).equals(PNG_MAGIC)) {
+    res.status(400).json({ error: 'O buffer de entrada deve ser uma imagem PNG válida.' });
+    return;
+  }
 
   const qVal = Math.max(15, Math.min(100, Math.round((Number(quality) || 0.86) * 100)));
   const keepAlpha = Boolean(transparent) && (mime === 'image/png' || mime === 'image/gif');
@@ -285,7 +348,7 @@ app.post('/api/image/encode', async (req: Request, res: Response) => {
 
     await fs.promises.writeFile(inPath, inputBuffer);
 
-    const args: string[] = [inPath];
+    const args: string[] = [`PNG:${inPath}`];
     if (mime === 'image/gif') {
       if (keepAlpha) {
         args.push('-alpha', 'on', '-dispose', 'background');
@@ -355,6 +418,10 @@ app.post('/api/ai/analyze-background', async (req: Request, res: Response) => {
     const cleanBase64 = imageBase64.includes(',')
       ? imageBase64.split(',')[1]
       : imageBase64;
+    if (cleanBase64.length > 16 * 1024 * 1024) {
+      res.status(400).json({ error: 'Imagem grande demais para análise (máx. ~12 MB).' });
+      return;
+    }
 
     const aiClient = getAiClient();
     if (!aiClient) {
@@ -724,7 +791,14 @@ app.post('/api/photos/upload', async (req: Request, res: Response) => {
     return;
   }
 
-  const filename = sanitizeFilename(rawFilename);
+  let filename: string;
+  try {
+    filename = sanitizeFilename(rawFilename);
+  } catch (err: unknown) {
+    res.status(400).json({ error: err instanceof Error ? err.message : 'Nome de arquivo inválido.' });
+    return;
+  }
+
   const cleanBase64 = imageBase64.includes(',') ? imageBase64.split(',')[1] : imageBase64;
   const fileBuffer = Buffer.from(cleanBase64, 'base64');
   if (!fileBuffer.length || fileBuffer.length > 20 * 1024 * 1024) {
@@ -774,7 +848,12 @@ app.post('/api/photos/upload', async (req: Request, res: Response) => {
       ],
     };
     if (typeof albumId === 'string' && albumId.trim()) {
-      payload.albumId = albumId.trim();
+      const cleanAlbumId = albumId.trim();
+      if (!/^[a-zA-Z0-9._-]{1,200}$/.test(cleanAlbumId)) {
+        res.status(400).json({ error: 'ID de álbum do Google Fotos inválido.' });
+        return;
+      }
+      payload.albumId = cleanAlbumId;
     }
 
     const createRes = await fetch('https://photoslibrary.googleapis.com/v1/mediaItems:batchCreate', {

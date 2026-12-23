@@ -8,13 +8,16 @@ export function generateLinuxBatchScript(
   adjustments?: ImageAdjustments
 ): string {
   const ext = getExtensionForFormat(settings.format);
-  const quality = Math.round(settings.quality * 100);
+  const quality = Math.max(1, Math.min(100, Math.round((Number(settings.quality) || 0.86) * 100)));
   const maxWidth =
     settings.resizePreset === 'custom'
-      ? Math.max(64, settings.customMaxWidth || 1920)
+      ? Math.max(64, Math.min(16384, Math.round(Number(settings.customMaxWidth) || 1920)))
       : settings.resizePreset === 'original'
       ? 0
-      : Number(settings.resizePreset);
+      : Math.max(64, Math.min(16384, Math.round(Number(settings.resizePreset) || 1920)));
+  const safeHex = /^#[0-9a-fA-F]{6}$/.test(settings.solidColor || '')
+    ? settings.solidColor
+    : '#14161b';
 
   const isCustomPx = settings.aspectRatio === 'custom' && settings.customAspectUnit === 'px';
   let resizeFlag = '';
@@ -29,8 +32,7 @@ export function generateLinuxBatchScript(
     if (settings.fitMode === 'crop') {
       geometryStep = `-gravity center -resize ${pw}x${ph}^ -extent ${pw}x${ph}`;
     } else if (settings.fitMode === 'solid') {
-      const hex = settings.solidColor || '#14161b';
-      geometryStep = `-resize ${pw}x${ph} -background "${hex}" -gravity center -extent ${pw}x${ph}`;
+      geometryStep = `-resize ${pw}x${ph} -background "${safeHex}" -gravity center -extent ${pw}x${ph}`;
     } else {
       geometryStep = `\\( +clone -resize ${pw}x${ph}^ -gravity center -extent ${pw}x${ph} -blur 0x18 -modulate 92,110 \\) +swap -gravity center -resize ${pw}x${ph} -compose over -composite`;
     }
@@ -46,8 +48,7 @@ export function generateLinuxBatchScript(
     if (settings.fitMode === 'crop') {
       geometryStep = `-gravity center -crop ${ratio} +repage`;
     } else if (settings.fitMode === 'solid') {
-      const hex = settings.solidColor || '#14161b';
-      geometryStep = `\\( +clone -background "${hex}" -flatten \\) -gravity center -extent ${ratio}`;
+      geometryStep = `\\( +clone -background "${safeHex}" -flatten \\) -gravity center -extent ${ratio}`;
     } else {
       // Adaptive blurred backdrop approximation via ImageMagick
       geometryStep = `\\( +clone -resize 1200x1200^ -gravity center -extent ${ratio} -blur 0x18 -modulate 92,110 \\) +swap -gravity center -compose over -composite`;
@@ -118,18 +119,31 @@ export function generateLinuxBatchScript(
   ];
 
   if (includeRemoteSync && remote.host.trim()) {
+    const safeProto =
+      remote.protocol === 'ftp' || remote.protocol === 'ftps' || remote.protocol === 'sftp'
+        ? remote.protocol
+        : 'sftp';
     const safeHost = remote.host.trim().replace(/[^a-zA-Z0-9.-]/g, '');
     const safeUser = remote.username.trim().replace(/[^a-zA-Z0-9._-]/g, '');
-    const safeDir = remote.remoteDir.trim() || '/';
-    const port = remote.port || (remote.protocol === 'sftp' ? '22' : '21');
+    const rawDir = remote.remoteDir.trim().replace(/\\/g, '/');
+    const dirSegments = rawDir
+      .split('/')
+      .map((s) => s.replace(/[^a-zA-Z0-9._-]/g, ''))
+      .filter((s) => s.length > 0 && s !== '.' && s !== '..');
+    const safeDir = '/' + dirSegments.join('/');
+    const parsedPort = Number(remote.port);
+    const port =
+      Number.isInteger(parsedPort) && parsedPort >= 1 && parsedPort <= 65535
+        ? String(parsedPort)
+        : safeProto === 'sftp'
+        ? '22'
+        : '21';
 
     lines.push('');
     lines.push('# Sincronização remota (informe sua senha no prompt seguro)');
-    if (remote.protocol === 'sftp') {
-      lines.push(`lftp -u "${safeUser}" "sftp://${safeHost}:${port}" -e "mirror -R \\"$OUTPUT_DIR\\" \\"${safeDir}\\"; bye"`);
-    } else {
-      lines.push(`lftp -u "${safeUser}" "${remote.protocol}://${safeHost}:${port}" -e "mirror -R \\"$OUTPUT_DIR\\" \\"${safeDir}\\"; bye"`);
-    }
+    lines.push(
+      `lftp -u "${safeUser}" "${safeProto}://${safeHost}:${port}" -e "mirror -R \\"$OUTPUT_DIR\\" \\"${safeDir}\\"; bye"`
+    );
   }
 
   return lines.filter((l, i, arr) => !(l === '' && arr[i - 1] === '')).join('\n');

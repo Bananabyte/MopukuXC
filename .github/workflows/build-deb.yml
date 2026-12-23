@@ -110,12 +110,14 @@ jobs:
           APP_DIR="/opt/mopukuxc"
           CONFIG_DIR="$HOME/.config/mopukuxc"
           PROFILE_DIR="$CONFIG_DIR/browser-profile"
-          LOG_FILE="/tmp/mopukuxc.log"
+          LOG_FILE="$CONFIG_DIR/mopukuxc.log"
           PORT="${MOPUKUXC_PORT:-3470}"
           HEALTH_URL="http://127.0.0.1:${PORT}"
           URL="http://localhost:${PORT}"
 
+          umask 077
           mkdir -p "$CONFIG_DIR" "$PROFILE_DIR"
+          chmod 0700 "$CONFIG_DIR" "$PROFILE_DIR"
 
           show_error() {
             local msg="$1"
