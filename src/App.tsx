@@ -1,6 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import JSZip from 'jszip';
-import type { User } from 'firebase/auth';
 import {
   FilePlus2,
   FolderOpen,
@@ -26,6 +25,7 @@ import type {
   AspectRatioOption,
   DestinationType,
   DriveFolder,
+  GoogleAccountInfo,
   HistoryRecord,
   ImageAdjustments,
   ImageFramingOverrides,
@@ -59,15 +59,19 @@ import {
   getAllHistory,
 } from './lib/historyDb';
 import {
+  clearCustomGoogleClientId,
   createDriveFolder,
   createPhotosAlbum,
+  customGoogleSignIn,
   getAccessToken,
+  getCustomGoogleClientId,
   googleSignIn,
   initAuth,
   isPhotosFormatSupported,
   listDriveFolders,
   listPhotosAlbums,
   logoutGoogle,
+  saveCustomGoogleClientId,
   uploadBlobToDrive,
   uploadBlobToPhotos,
 } from './lib/firebaseAuth';
@@ -88,6 +92,18 @@ import {
 
 const SETTINGS_STORAGE_KEY = 'framelx_settings_v1';
 const REMOTE_STORAGE_KEY = 'framelx_remote_profile_v1';
+const GOOGLE_AUTH_MODE_KEY = 'mopukuxc_google_auth_mode_v1';
+
+function loadInitialGoogleAuthMode(hasCustomClientId: boolean): boolean {
+  try {
+    const saved = localStorage.getItem(GOOGLE_AUTH_MODE_KEY);
+    if (saved === 'custom') return true;
+    if (saved === 'default') return false;
+  } catch {
+    // ignore storage errors
+  }
+  return hasCustomClientId || true;
+}
 
 const DEFAULT_SETTINGS: ProcessingSettings = {
   aspectRatio: 'original',
@@ -199,8 +215,14 @@ export default function App() {
   // Password strictly held in React memory only
   const [remotePassword, setRemotePassword] = useState('');
 
-  // Google Drive state
-  const [driveUser, setDriveUser] = useState<User | null>(null);
+  // Google Account / Drive state
+  const [customGoogleClientId, setCustomGoogleClientId] = useState<string>(() =>
+    getCustomGoogleClientId()
+  );
+  const [useCustomGoogleAuth, setUseCustomGoogleAuth] = useState<boolean>(() =>
+    loadInitialGoogleAuthMode(Boolean(getCustomGoogleClientId()))
+  );
+  const [driveUser, setDriveUser] = useState<GoogleAccountInfo | null>(null);
   const [driveFolders, setDriveFolders] = useState<DriveFolder[]>([]);
   const [selectedDriveFolderId, setSelectedDriveFolderId] = useState<string | null>(null);
   const [isDriveLoading, setIsDriveLoading] = useState(false);
@@ -339,13 +361,24 @@ export default function App() {
     );
   }, [loadFolders, loadPhotosAlbums]);
 
-  const handleDriveSignIn = async () => {
+  const performGoogleSignIn = async (forceCustom?: boolean, clientIdOverride?: string) => {
+    const useCustom = forceCustom ?? useCustomGoogleAuth;
+    const effectiveClientId = (clientIdOverride ?? customGoogleClientId).trim();
+
+    if (useCustom && !effectiveClientId) {
+      setView('destinations');
+      showNotice('info', t.byoNeedSetupNotice);
+      return;
+    }
+
     setIsLoggingInDrive(true);
     setDriveError(null);
     setPhotosError(null);
     setPhotosForbidden(false);
     try {
-      const result = await googleSignIn();
+      const result = useCustom
+        ? await customGoogleSignIn(effectiveClientId)
+        : await googleSignIn();
       setDriveUser(result.user);
       await Promise.allSettled([
         loadFolders(result.accessToken),
@@ -372,6 +405,8 @@ export default function App() {
         msg = 'A janela de login do Google foi fechada antes de concluir a autorização.';
       } else if (code === 'auth/network-request-failed') {
         msg = 'Falha de rede ao conectar com o Google. Verifique sua conexão com a internet.';
+      } else if (code === 'custom/invalid-client-id') {
+        msg = t.byoClientIdInvalid;
       } else if (code || authErr?.message) {
         msg = `Erro ao conectar com o Google (${code || authErr.message}).`;
       }
@@ -379,6 +414,37 @@ export default function App() {
       showNotice('error', msg);
     } finally {
       setIsLoggingInDrive(false);
+    }
+  };
+
+  const handleDriveSignIn = () => {
+    void performGoogleSignIn();
+  };
+
+  const handleSelectGoogleAuthMode = (useCustom: boolean) => {
+    setUseCustomGoogleAuth(useCustom);
+    try {
+      localStorage.setItem(GOOGLE_AUTH_MODE_KEY, useCustom ? 'custom' : 'default');
+    } catch {
+      // ignore storage errors
+    }
+    setDriveError(null);
+    setPhotosError(null);
+  };
+
+  const handleSaveAndConnectCustomGoogle = (clientId: string) => {
+    const clean = clientId.trim();
+    saveCustomGoogleClientId(clean);
+    setCustomGoogleClientId(clean);
+    handleSelectGoogleAuthMode(true);
+    void performGoogleSignIn(true, clean);
+  };
+
+  const handleRemoveCustomGoogleClientId = () => {
+    clearCustomGoogleClientId();
+    setCustomGoogleClientId('');
+    if (driveUser?.mode === 'custom') {
+      void handleDriveSignOut();
     }
   };
 
@@ -1731,6 +1797,11 @@ export default function App() {
                 remotePassword={remotePassword}
                 onChangeRemoteProfile={updateRemoteProfile}
                 onChangeRemotePassword={setRemotePassword}
+                customGoogleClientId={customGoogleClientId}
+                useCustomGoogleAuth={useCustomGoogleAuth}
+                onSaveAndConnectCustomGoogle={handleSaveAndConnectCustomGoogle}
+                onRemoveCustomGoogleClientId={handleRemoveCustomGoogleClientId}
+                onSelectGoogleAuthMode={handleSelectGoogleAuthMode}
                 driveUser={driveUser}
                 driveFolders={driveFolders}
                 selectedDriveFolderId={selectedDriveFolderId}

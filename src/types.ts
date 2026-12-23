@@ -138,6 +138,12 @@ export interface PhotosAlbum {
   mediaItemsCount?: string;
 }
 
+export interface GoogleAccountInfo {
+  email: string | null;
+  displayName: string | null;
+  mode: 'firebase' | 'custom';
+}
+
 export interface DriveFileSummary {
   id: string;
   name: string;

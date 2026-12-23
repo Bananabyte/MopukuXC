@@ -15,16 +15,17 @@ import {
   ExternalLink,
   AlertTriangle,
 } from 'lucide-react';
-import type { User } from 'firebase/auth';
 import type {
   DestinationType,
   DriveFolder,
+  GoogleAccountInfo,
   OutputFormat,
   PhotosAlbum,
   RemoteProfile,
   RemoteProtocol,
 } from '../types';
 import { isPhotosFormatSupported } from '../lib/firebaseAuth';
+import { GoogleSetupWizard } from './GoogleSetupWizard';
 import firebaseConfig from '../../firebase-applet-config.json';
 
 import type { Translation } from '../lib/i18n';
@@ -42,8 +43,13 @@ interface DestinationsViewProps {
   remotePassword: string;
   onChangeRemoteProfile: (patch: Partial<RemoteProfile>) => void;
   onChangeRemotePassword: (val: string) => void;
-  // Google Drive
-  driveUser: User | null;
+  // Google Account / Drive
+  customGoogleClientId: string;
+  useCustomGoogleAuth: boolean;
+  onSaveAndConnectCustomGoogle: (clientId: string) => void;
+  onRemoveCustomGoogleClientId: () => void;
+  onSelectGoogleAuthMode: (useCustom: boolean) => void;
+  driveUser: GoogleAccountInfo | null;
   driveFolders: DriveFolder[];
   selectedDriveFolderId: string | null;
   isDriveLoading: boolean;
@@ -77,6 +83,11 @@ export const DestinationsView: React.FC<DestinationsViewProps> = ({
   remotePassword,
   onChangeRemoteProfile,
   onChangeRemotePassword,
+  customGoogleClientId,
+  useCustomGoogleAuth,
+  onSaveAndConnectCustomGoogle,
+  onRemoveCustomGoogleClientId,
+  onSelectGoogleAuthMode,
   driveUser,
   driveFolders,
   selectedDriveFolderId,
@@ -443,6 +454,17 @@ export const DestinationsView: React.FC<DestinationsViewProps> = ({
           </div>
         </section>
 
+        {/* Guided User-Owned Google Cloud Setup */}
+        <GoogleSetupWizard
+          t={t}
+          savedClientId={customGoogleClientId}
+          useCustomAuth={useCustomGoogleAuth}
+          isLoggingIn={isLoggingInDrive}
+          onSaveAndConnect={onSaveAndConnectCustomGoogle}
+          onRemoveClientId={onRemoveCustomGoogleClientId}
+          onSelectMode={onSelectGoogleAuthMode}
+        />
+
         {/* 3. Google Drive */}
         <section
           className={`rounded-xl border p-6 transition-colors ${
@@ -508,6 +530,9 @@ export const DestinationsView: React.FC<DestinationsViewProps> = ({
                   {t.connectedAs}{' '}
                   <span className="text-white font-medium">
                     {driveUser.email || driveUser.displayName}
+                  </span>
+                  <span className="ml-2 text-[10.5px] text-slate-400">
+                    ({driveUser.mode === 'custom' ? t.byoUsingOwnAccount : t.byoUsingDefaultAccount})
                   </span>
                 </div>
                 <div className="flex items-center gap-2">
@@ -660,6 +685,9 @@ export const DestinationsView: React.FC<DestinationsViewProps> = ({
                   <span className="text-white font-medium">
                     {driveUser.email || driveUser.displayName}
                   </span>
+                  <span className="ml-2 text-[10.5px] text-slate-400">
+                    ({driveUser.mode === 'custom' ? t.byoUsingOwnAccount : t.byoUsingDefaultAccount})
+                  </span>
                 </div>
                 <div className="flex items-center gap-2">
                   <button
@@ -804,17 +832,27 @@ export const DestinationsView: React.FC<DestinationsViewProps> = ({
 
                 <div className="pt-1 flex flex-wrap items-center gap-2">
                   <a
-                    href={`https://console.cloud.google.com/apis/library/photoslibrary.googleapis.com?project=${encodeURIComponent(firebaseConfig.projectId)}`}
+                    href={
+                      useCustomGoogleAuth
+                        ? 'https://console.cloud.google.com/apis/library/photoslibrary.googleapis.com'
+                        : `https://console.cloud.google.com/apis/library/photoslibrary.googleapis.com?project=${encodeURIComponent(firebaseConfig.projectId)}`
+                    }
                     target="_blank"
                     rel="noopener noreferrer"
                     className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium bg-[#232730] hover:bg-[#2c313d] text-[#4dd7ee] border border-white/[0.1] transition-colors"
                   >
-                    <span>Photos Library API · {firebaseConfig.projectId}</span>
+                    <span>
+                      {useCustomGoogleAuth
+                        ? 'Photos Library API · Google Cloud Console'
+                        : `Photos Library API · ${firebaseConfig.projectId}`}
+                    </span>
                     <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
                   </a>
-                  <span className="text-[11px] font-mono text-slate-400">
-                    #{firebaseConfig.messagingSenderId}
-                  </span>
+                  {!useCustomGoogleAuth && (
+                    <span className="text-[11px] font-mono text-slate-400">
+                      #{firebaseConfig.messagingSenderId}
+                    </span>
+                  )}
                 </div>
               </div>
             )}

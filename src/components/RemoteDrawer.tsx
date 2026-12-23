@@ -10,10 +10,10 @@ import {
   HardDrive,
   Image as ImageIcon,
 } from 'lucide-react';
-import type { User } from 'firebase/auth';
 import type {
   DestinationType,
   DriveFolder,
+  GoogleAccountInfo,
   OutputFormat,
   PhotosAlbum,
   RemoteProfile,
@@ -34,7 +34,7 @@ interface RemoteDrawerProps {
   remotePassword: string;
   onChangeRemoteProfile: (patch: Partial<RemoteProfile>) => void;
   onChangeRemotePassword: (val: string) => void;
-  driveUser: User | null;
+  driveUser: GoogleAccountInfo | null;
   driveFolders: DriveFolder[];
   selectedDriveFolderId: string | null;
   onSelectDriveFolder: (id: string | null) => void;
