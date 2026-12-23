@@ -292,6 +292,57 @@ export const InspectorSidebar: React.FC<InspectorSidebarProps> = ({
     },
   ];
 
+  const anchorX = Number.isFinite(Number(settings.anchorX))
+    ? Math.min(1, Math.max(0, Number(settings.anchorX)))
+    : 0.5;
+  const anchorY = Number.isFinite(Number(settings.anchorY))
+    ? Math.min(1, Math.max(0, Number(settings.anchorY)))
+    : 0.5;
+
+  const renderFocalGrid = () => (
+    <div className="pt-1">
+      <div className="flex items-center justify-between mb-1.5">
+        <span
+          className="text-[11px] text-slate-400 cursor-pointer select-none"
+          title={t.resetAdjustments}
+          onDoubleClick={() => onChange({ anchorX: 0.5, anchorY: 0.5 })}
+        >
+          {t.focalPoint}
+        </span>
+        <span className="text-[10.5px] font-mono tabular-nums text-slate-400">
+          {Math.round(anchorX * 100)}%, {Math.round(anchorY * 100)}%
+        </span>
+      </div>
+      <div className="grid grid-cols-3 gap-1 w-24">
+        {ANCHOR_POINTS.map((pt) => {
+          const isSelected =
+            Math.abs(anchorX - pt.x) < 0.1 &&
+            Math.abs(anchorY - pt.y) < 0.1;
+          return (
+            <button
+              key={pt.label}
+              type="button"
+              title={pt.label}
+              aria-label={pt.label}
+              onClick={() => onChange({ anchorX: pt.x, anchorY: pt.y })}
+              className={`h-6 rounded flex items-center justify-center border transition-colors ${
+                isSelected
+                  ? 'bg-[#00b8d4]/20 border-[#00b8d4]'
+                  : 'bg-[#171a1e] border-[#2d323a] hover:border-[#4b5563]'
+              }`}
+            >
+              <span
+                className={`w-1.5 h-1.5 rounded-full ${
+                  isSelected ? 'bg-[#00b8d4]' : 'bg-slate-500'
+                }`}
+              />
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+
   return (
     <aside className="w-[248px] shrink-0 bg-[#1d2025] border-r border-[#2d323a] flex flex-col min-h-0 overflow-hidden">
       {/* Drawer Header matching NotepadLX */}
@@ -543,6 +594,9 @@ export const InspectorSidebar: React.FC<InspectorSidebarProps> = ({
               onChange={(e) => onChange({ zoom: Number(e.target.value) })}
               className="w-full framelx-slider"
             />
+            {(settings.zoom ?? 100) > 100 && (
+              <div className="mt-2">{renderFocalGrid()}</div>
+            )}
           </div>
         </AccordionSection>
 
@@ -597,44 +651,10 @@ export const InspectorSidebar: React.FC<InspectorSidebarProps> = ({
             )}
           </button>
 
-          {((settings.fitMode === 'crop' && settings.aspectRatio !== 'original') ||
-            (settings.zoom ?? 100) > 100) && (
-            <div className="pt-1">
-              <div className="flex items-center justify-between mb-1.5">
-                <span className="text-[11px] text-slate-400">{t.focalPoint}</span>
-                <span className="text-[10.5px] font-mono tabular-nums text-slate-400">
-                  {Math.round(settings.anchorX * 100)}%, {Math.round(settings.anchorY * 100)}%
-                </span>
-              </div>
-              <div className="grid grid-cols-3 gap-1 w-24">
-                {ANCHOR_POINTS.map((pt) => {
-                  const isSelected =
-                    Math.abs(settings.anchorX - pt.x) < 0.1 &&
-                    Math.abs(settings.anchorY - pt.y) < 0.1;
-                  return (
-                    <button
-                      key={pt.label}
-                      type="button"
-                      title={pt.label}
-                      aria-label={pt.label}
-                      onClick={() => onChange({ anchorX: pt.x, anchorY: pt.y })}
-                      className={`h-6 rounded flex items-center justify-center border transition-colors ${
-                        isSelected
-                          ? 'bg-[#00b8d4]/20 border-[#00b8d4]'
-                          : 'bg-[#171a1e] border-[#2d323a] hover:border-[#4b5563]'
-                      }`}
-                    >
-                      <span
-                        className={`w-1.5 h-1.5 rounded-full ${
-                          isSelected ? 'bg-[#00b8d4]' : 'bg-slate-500'
-                        }`}
-                      />
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          )}
+          {settings.fitMode === 'crop' &&
+            settings.aspectRatio !== 'original' &&
+            (settings.zoom ?? 100) <= 100 &&
+            renderFocalGrid()}
 
           {settings.fitMode !== 'crop' && (
             <div className="pt-1">

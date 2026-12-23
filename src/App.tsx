@@ -121,7 +121,18 @@ function loadSavedSettings(): ProcessingSettings {
   try {
     const raw = localStorage.getItem(SETTINGS_STORAGE_KEY);
     if (!raw) return DEFAULT_SETTINGS;
-    return { ...DEFAULT_SETTINGS, ...JSON.parse(raw) };
+    const merged = { ...DEFAULT_SETTINGS, ...JSON.parse(raw) };
+    const safeAnchor = (v: unknown) => {
+      const n = Number(v);
+      return Number.isFinite(n) ? Math.min(1, Math.max(0, n)) : 0.5;
+    };
+    const safeZoom = Number(merged.zoom);
+    return {
+      ...merged,
+      anchorX: safeAnchor(merged.anchorX),
+      anchorY: safeAnchor(merged.anchorY),
+      zoom: Number.isFinite(safeZoom) ? Math.min(300, Math.max(100, safeZoom)) : 100,
+    };
   } catch {
     return DEFAULT_SETTINGS;
   }

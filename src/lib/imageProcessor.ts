@@ -415,24 +415,14 @@ export function drawProcessedCanvas(
   const useTransparent =
     Boolean(settings.transparentBg) && supportsTransparency(settings.format);
 
-  const anchorX = Math.min(
-    1,
-    Math.max(
-      0,
-      aiSuggestion && settings.fitMode === 'ai-gradient'
-        ? aiSuggestion.anchorX
-        : settings.anchorX
-    )
-  );
-  const anchorY = Math.min(
-    1,
-    Math.max(
-      0,
-      aiSuggestion && settings.fitMode === 'ai-gradient'
-        ? aiSuggestion.anchorY
-        : settings.anchorY
-    )
-  );
+  const clampAnchor = (val: unknown): number => {
+    const n = Number(val);
+    if (!Number.isFinite(n)) return 0.5;
+    return Math.min(1, Math.max(0, n));
+  };
+
+  const anchorX = clampAnchor(settings.anchorX);
+  const anchorY = clampAnchor(settings.anchorY);
   const zoomScale = Math.max(1, Math.min(3, (Number(settings.zoom) || 100) / 100));
 
   ctx.clearRect(0, 0, targetW, targetH);
