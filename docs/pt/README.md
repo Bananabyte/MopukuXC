@@ -31,7 +31,7 @@
 <p><br></p>
 <h1>Por quê Mopuku?</h1>
 <p>
-<b>Mopuku</b> is a word of Indigenous origin (from the Tupi / Nheengatu language family) formed by the causative prefix mo- ("to make", "to render") and the root puku ("long", "extended").<br>
+<b>Mopuku</b> é uma palavra de origem indígena (do tronco Tupi / Nheengatu) formada pelo prefixo causativo mo- ("fazer", "tornar") e o radical puku ("comprido", "longo", "extenso").<br>
 Na prática, o termo assume dois sentidos principais dependendo do contexto linguístico:<br>
 <ul>
   <li><b>Tupi Antigo / Construção conceitual:</b> Significa "alongar", "estender" ou "tornar comprido" (fazer algo ganhar extensão).</li>
